@@ -80,12 +80,20 @@ async function measure(page,label,places){
     await page.evaluate(()=>apexDiagnostics.clearSamples());
     await page.waitForTimeout(2850);
     const s=await state(page);
-    results.push({station:where,frames:summarize(s.fpsSamples),physics:summarize(s.physicsSamples),draws:s.draws,triangles:s.triangles});
+    results.push({station:where,frames:summarize(s.fpsSamples),physics:summarize(s.physicsSamples),draws:s.draws,mirrorDraws:s.mirrorDraws,triangles:s.triangles});
     assert.equal(s.contacts,4, label+' standing contact at '+where);
     assert.equal(s.courseRoots,1);
     if(index===places.length-1)results.at(-1).resources=await sampleResources(page);
   }
   report.performance[label]=results;
+}
+
+async function captureView(page,station,view,filename){
+  await page.evaluate(station=>apexDiagnostics.placeAtTrack(station),station);
+  await page.locator('[data-camera='+view+']').click();
+  const frame=(await state(page)).drawFrames;
+  await page.waitForFunction(frame=>apexDiagnostics.state().drawFrames>=frame+2,frame);
+  await shutter(page,filename);
 }
 
 async function behindGridTest(page){
@@ -201,6 +209,8 @@ try{
     await select(page,pine);
     await drive(page);
     await measure(page,'pineglass-f40',[-5,1695,3877,4049]);
+    await page.locator('[data-camera=cockpit]').click();
+    await measure(page,'pineglass-f40-cockpit',[-5,3877]);
     for(const course of [alpine,pine,alpine,pine]){
       await garage(page);
       await select(page,course);
@@ -226,12 +236,18 @@ try{
     await page.keyboard.press('r');
     await behindGridTest(page);
     await driveStageInBrowser(page,'f40',snapshots[0]);
+    for(const [station,view,name] of [
+      [505,'hood','pineglass-f40-hood'],[2230,'cockpit','spruce-warnings'],
+      [2354,'chase','sector-1-approach'],[4992,'cockpit','sector-2-approach'],
+      [5515,'chase','valley-braking-chase'],[5515,'cockpit','valley-braking-cockpit'],
+    ])await captureView(page,station,view,name);
     await garage(page);
     await page.locator('[data-vehicle=r35]').click();
     await page.locator('#stage[data-vehicle=r35]').waitFor();
     await drive(page);
     await behindGridTest(page);
     await driveStageInBrowser(page,'r35',snapshots[1]);
+    await captureView(page,505,'hood','pineglass-r35-hood');
     await garage(page);
     await select(page,alpine);
     await drive(page);
@@ -239,6 +255,12 @@ try{
     assert.match(await page.locator('#minimap').getAttribute('aria-label'),/^Alpine Proving Ground/);
     assert.equal(await page.locator('#timer-best-label').textContent(),'Best lap');
     assert.equal(await page.evaluate(()=>apexDiagnostics.inspect.laps.count),0);
+    await captureView(page,82,'hood','alpine-r35-hood');
+    await garage(page);
+    await page.locator('[data-vehicle=f40]').click();
+    await page.locator('#stage[data-vehicle=f40]').waitFor();
+    await drive(page);
+    await captureView(page,82,'hood','alpine-f40-hood');
     await garage(page);
     await select(page,pine);
     await drive(page);

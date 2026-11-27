@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { restoreGameCourse, updateGame, viewGame } from '../src/game-room.ts';
-import { livePoseFrom } from '../src/game.ts';
-import { defaultTrack, trackIdentities } from '../src/tracks.ts';
+import { maxFrameSize, poseFrom } from '../../shared/protocol.ts';
+import { finishGraceMs, livePoseFrom } from '../../shared/game.ts';
+import { defaultTrack, trackIdentities } from '../../shared/tracks.ts';
 
 test('Only finishes for the selected Alpine revision score in a room',()=>{
   const members=[1,2].map(slot=>({slot,generation:'connection-'+slot,driver:{name:'Driver '+slot,vehicle:'f40',ready:false}}));
@@ -77,4 +78,35 @@ test('A pose can include four bounded wheel dust rates',()=>{
   for(const dust of [[0,0,0],[0,-1,0,0],[0,81,0,0],[0,1.5,0,0],null]){
     assert.equal(livePoseFrom({...pose,dust},pose.session),undefined);
   }
+});
+
+test('A late Pineglass snapshot fits within half of the WebSocket frame budget',()=>{
+  const session='abcdef01-2345-6789-abcd-ef0123456789';
+  const snapshot={type:'snapshot',seq:111999,t:1795800000987,rate:15,
+    position:[3821.999,469.996,-1425.256],orientation:[-.3135,.5475,-.4361,.6459],
+    velocity:[-17.31,-7.32,-51.29],
+    live:{session,reset:123,steering:[-.13,.14],wheels:[195640.89,-175334.22,194364.56,199999.99],
+      suspension:[.21,.31,.17,.23],flags:63,progress:.9999,dust:[80,80,80,80]},
+    ack:{generation:'12345678-abcd-9876-abcd-987654321012',seq:111998}};
+  const bytes=new TextEncoder().encode(JSON.stringify(snapshot)).length;
+  assert.equal(maxFrameSize,1024);
+  assert.ok(bytes<maxFrameSize/2,'Snapshot used '+bytes+' bytes');
+  assert.ok(poseFrom(snapshot));
+  assert.ok(livePoseFrom(snapshot.live,session));
+});
+
+test('A pre-deadline finish can arrive in the room grace window only',()=>{
+  const track=trackIdentities['pineglass-run-v2'];
+  const driver={slot:1,generation:'seat',driver:{name:'Driver',vehicle:'f40',ready:false}};
+  const result={slot:1,laps:0,best:null,sectors:[null,null,null]};
+  const ends=200_000,session={id:'stage',starts:150_000,ends,track,results:[result]};
+  const game={host:1,track:track.id,mode:'challenge',session};
+  const completion={type:'stage',session:session.id,revision:track.revision,number:1,completedAt:ends-200,
+    splits:[11_000,13_000,8_000]};
+  const send=(patch,now)=>updateGame(game,[driver],driver,{...completion,...patch},now,900_000,false);
+  assert.deepEqual(send({completedAt:ends+10},ends+250),{});
+  assert.deepEqual(send({},ends+finishGraceMs+1),{});
+  assert.ok(send({},ends+finishGraceMs-100).persist);
+  assert.equal(result.best,32_000);
+  assert.deepEqual(send({},ends+finishGraceMs),{});
 });

@@ -1,6 +1,7 @@
 import * as T from 'three';
+import { mirrorExcludedLayer } from './mirrors.ts';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { maxDustRate, type DustRates } from '../multiplayer-poc/src/game.ts';
+import { maxDustRate, type DustRates } from '../shared/game.ts';
 import { surfaceFor, type SurfaceName } from './rally-dynamics.ts';
 import type { DustSurface } from './pineglass-dust-profile.ts';
 import type { RemoteCar } from './remote-car.ts';
@@ -158,6 +159,7 @@ export class GravelDust {
     for(const [index,name] of ['birth','motion','tone','shape','groundPlane'].entries())
       this.geometry.setAttribute(name,this.attrs[index].setUsage(T.DynamicDrawUsage));
     this.mesh.name='Pineglass gravel dust';
+    this.mesh.layers.set(mirrorExcludedLayer);
     this.mesh.frustumCulled=false;
     this.mesh.visible=false;
     this.mesh.renderOrder=2;
@@ -311,6 +313,10 @@ export class GravelDust {
       for(let j=0;j<count;j++)this.emit(velocity,i%2?1:-1,strength,slip,airspeed,this.tireSurface);
       this.remoteEmitted+=count;
     }
+  }
+
+  warm(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.Camera){
+    void renderer.compileAsync(this.mesh,camera,scene);
   }
 
   flush(forwardView: boolean){

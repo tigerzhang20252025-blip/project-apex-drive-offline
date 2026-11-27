@@ -25,6 +25,7 @@ type ForestLayout={
   plantations?:ReadonlyArray<readonly [number,number]>;
   distance:(x:number,z:number)=>number;
   cuts?:readonly [number,number,number,number];
+  tileSize?: number;
 };
 
 export async function plantForest(scene:T.Object3D,random:()=>number,asset:(s:string)=>string,groundY:(x:number,z:number)=>number,layout?:ForestLayout){
@@ -88,10 +89,11 @@ export async function plantForest(scene:T.Object3D,random:()=>number,asset:(s:st
   }
   add(crown,distant,3,2,'Distant fir stands');
   const tiles=new Map<string,{center:T.Vector3;trees:Tree[];batches:Map<Batch,T.InstancedMesh>;levels:Int8Array}>();
+  const tileSize=layout?.tileSize??112;
   for(const tree of trees){
-    const x=Math.floor(tree.position.x/112),z=Math.floor(tree.position.z/112),key=x+','+z;
+    const x=Math.floor(tree.position.x/tileSize),z=Math.floor(tree.position.z/tileSize),key=x+','+z;
     let cell=tiles.get(key);
-    if(!cell){cell={center:new T.Vector3((x+.5)*112,0,(z+.5)*112),trees:[],batches:new Map(),levels:new Int8Array()};tiles.set(key,cell);}
+    if(!cell){cell={center:new T.Vector3((x+.5)*tileSize,0,(z+.5)*tileSize),trees:[],batches:new Map(),levels:new Int8Array()};tiles.set(key,cell);}
     cell.trees.push(tree);
   }
   for(const cell of tiles.values()){
@@ -103,7 +105,7 @@ export async function plantForest(scene:T.Object3D,random:()=>number,asset:(s:st
   return (eye:T.Vector3)=>{
     if(last.distanceToSquared(eye)<25)return;last.copy(eye);
     for(const cell of tiles.values()){
-      if(cell.center.distanceToSquared(eye)>(cuts[3]+95)**2){
+      if(cell.center.distanceToSquared(eye)>(cuts[3]+(layout?.tileSize ? tileSize : 95))**2){
         for(const mesh of cell.batches.values())mesh.visible=false;
         cell.levels.fill(-1);continue;
       }

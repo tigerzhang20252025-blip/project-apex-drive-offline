@@ -1,4 +1,6 @@
 import * as T from 'three';
+import { weatheredConcrete } from './pineglass-materials.ts';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { mountainAlignment as route, mountainGorge, mountainShoulderWidth, mountainUndulation } from './pineglass-v2.ts';
 
@@ -101,21 +103,24 @@ export function addMountainProtectionColliders(world: RAPIER.World) {
 export function buildMountainProtection(root: T.Object3D, world: RAPIER.World) {
   addMountainProtectionColliders(world);
   const galvanized = new T.MeshStandardMaterial({color:0x8c9ca0,metalness:.65,roughness:.46,side:T.DoubleSide});
-  const concrete = new T.MeshStandardMaterial({color:0x96948a,roughness:.92,side:T.DoubleSide});
+  const concrete = weatheredConcrete(new T.MeshStandardMaterial({color:0x96948a,roughness:.92,side:T.DoubleSide}));
   const cap = new T.MeshStandardMaterial({color:0x667c7e,metalness:.48,roughness:.56,side:T.DoubleSide});
   const wood = new T.MeshStandardMaterial({color:0x6c5137,roughness:.96,side:T.DoubleSide});
   const red = new T.MeshStandardMaterial({color:0xc84927,emissive:0x782210,emissiveIntensity:.25,roughness:.73});
   const postGeometry = new T.BoxGeometry(1,1,1);
   const dummy = new T.Object3D();
-  const addSweep = (group: T.Group, run: ProtectionRun, profile: Parameters<typeof sweep>[1], material: T.Material, from=run.start, to=run.end) => {
+  const railMeshes = new Map<string,{geometries:T.BufferGeometry[];material:T.Material}>();
+  const addSweep = (run: ProtectionRun, profile: Parameters<typeof sweep>[1], material: T.Material, from=run.start, to=run.end) => {
     const {vertices, indices} = sweep(run,profile,from,to);
     const geometry = new T.BufferGeometry();
     geometry.setAttribute('position',new T.BufferAttribute(vertices,3));
     geometry.setIndex(new T.BufferAttribute(indices,1));
     geometry.computeVertexNormals();
-    const mesh = new T.Mesh(geometry,material);
-    mesh.receiveShadow = true;
-    group.add(mesh);
+    const midpoint=route.sampleAt((from+to)/2).p;
+    const key=[material.id,Math.floor(midpoint.x/320),Math.floor(midpoint.z/320)].join(',');
+    const batch=railMeshes.get(key);
+    if(batch)batch.geometries.push(geometry);
+    else railMeshes.set(key,{geometries:[geometry],material});
   };
   for (const run of mountainProtection) {
     const group = new T.Group();
@@ -123,19 +128,19 @@ export function buildMountainProtection(root: T.Object3D, world: RAPIER.World) {
     root.add(group);
     const timber = run.style === 'timber';
     if (run.style === 'retaining') {
-      addSweep(group,run,retainingProfile,concrete);
-      addSweep(group,run,[[.019,.94],[.019,1.045],[.34,1.045],[.34,.94]],cap);
+      addSweep(run,retainingProfile,concrete);
+      addSweep(run,[[.019,.94],[.019,1.045],[.34,1.045],[.34,.94]],cap);
       continue;
     }
     const rail = (from: number, to: number) => {
-      addSweep(group,run,timber ? timberProfile : steelProfile,timber ? wood : galvanized,from,to);
-      addSweep(group,run,lowerChannel,timber ? wood : cap,from,to);
+      addSweep(run,timber ? timberProfile : steelProfile,timber ? wood : galvanized,from,to);
+      addSweep(run,lowerChannel,timber ? wood : cap,from,to);
     };
     const deck=run.parapet;
     if (deck) {
       rail(run.start,deck[0]);
-      addSweep(group,run,parapetProfile,concrete,deck[0],deck[1]);
-      addSweep(group,run,[[.025,.93],[.025,1.04],[.28,1.04],[.28,.93]],cap,deck[0],deck[1]);
+      addSweep(run,parapetProfile,concrete,deck[0],deck[1]);
+      addSweep(run,[[.025,.93],[.025,1.04],[.28,1.04],[.28,.93]],cap,deck[0],deck[1]);
       rail(deck[1],run.end);
     } else rail(run.start,run.end);
 
@@ -168,5 +173,14 @@ export function buildMountainProtection(root: T.Object3D, world: RAPIER.World) {
     }
     posts.receiveShadow=true;
     group.add(posts,reflectors);
+  }
+  for(const {geometries,material} of railMeshes.values()){
+    const geometry=geometries.length===1?geometries[0]:mergeGeometries(geometries)!;
+    if(geometries.length>1)for(const source of geometries)source.dispose();
+    geometry.computeBoundingSphere();
+    const mesh=new T.Mesh(geometry,material);
+    mesh.name='Pineglass protection surfaces';
+    mesh.receiveShadow=true;
+    root.add(mesh);
   }
 }

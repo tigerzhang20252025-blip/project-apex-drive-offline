@@ -1,16 +1,18 @@
 import * as T from 'three';
 import { asset, loadMap, rng, signTexture } from './environment.ts';
 import { plantForest } from './forest.ts';
+import { surfaceNoise, weatheredConcrete } from './pineglass-materials.ts';
 import type { GroundPart } from './pineglass-ground.ts';
-import { mountainAlignment as route, mountainGorge, mountainQuarry, mountainShoulderWidth, mountainUndulation } from './pineglass-v2.ts';
+import { mountainAlignment as route, mountainGorge, mountainQuarry, mountainSectors, mountainShoulderWidth, mountainUndulation } from './pineglass-v2.ts';
 import { gorgeRiverPoint, viaductPoint } from './pineglass-gorge.ts';
+import { mirrorExcludedLayer } from './mirrors.ts';
 import { StartSignal } from './start-gantry.ts';
 
 const { lerp, smoothstep } = T.MathUtils;
 const bounds = new T.Box3().setFromPoints(route.meshStations.map(s => s.p));
 type Height = (x: number, z: number) => number;
 
-export function dressMountainSurface(root: T.Object3D, parts: readonly GroundPart[], groundY: Height, renderer: T.WebGLRenderer, textures: Set<T.Texture>) {
+export function dressMountainSurface(root: T.Object3D, parts: readonly GroundPart[], gridHeight: Height, renderer: T.WebGLRenderer, textures: Set<T.Texture>) {
   const loader = new T.TextureLoader();
   const load = (name: string, srgb = true) => {
     const map = loadMap(loader,name,srgb,Math.min(8,renderer.capabilities.getMaxAnisotropy()));
@@ -25,27 +27,46 @@ export function dressMountainSurface(root: T.Object3D, parts: readonly GroundPar
   shoulder.color.setHex(0xb9ad94);
   shoulder.normalScale.setScalar(.9);
   const grass = load('leafy_grass-diffuse.jpg'), rock = load('lichen_rock-diffuse.jpg'), soil = load('brown-mud.jpg');
-  shoulder.onBeforeCompile = shader => {
-    shader.uniforms.vergeGrass = {value:grass};
-    shader.vertexShader = 'attribute float vergeBlend; varying float verge; varying vec2 vergePoint;\n'+shader.vertexShader
-      .replace('#include <begin_vertex>','#include <begin_vertex>\n verge=vergeBlend; vergePoint=position.xz;');
-    shader.fragmentShader = 'uniform sampler2D vergeGrass; varying float verge; varying vec2 vergePoint;\n'+shader.fragmentShader
-      .replace('#include <map_fragment>',`
-        vec2 p=vergePoint;
-        float scatter=.19*sin(p.x*7.1+p.y*2.3)*sin(p.y*5.9-p.x*2.1)+.13*sin(p.y*2.7+p.x*3.3);
-        float coverage=smoothstep(.36,.99,verge+scatter);
-        vec3 gravel=texture2D(map,vMapUv).rgb;
-        vec3 grass=texture2D(vergeGrass,p/4.7).rgb*vec3(.78,.92,.73);
-        diffuseColor.rgb*=mix(gravel,grass,coverage*.85);
-      `);
-  };
-  const ground = new T.MeshStandardMaterial({map:grass,color:0xd2ccae,roughness:1,envMapIntensity:.28,emissive:0x273437,emissiveIntensity:.28});
+  const concreteMap=load('asphalt.jpg');
+  const {deckStart,deckEnd}=mountainGorge;
+  for(const material of [road,shoulder]){
+    const verge=material===shoulder;
+    material.customProgramCacheKey=()=>verge?'Pineglass shoulder':'Pineglass road';
+    material.onBeforeCompile=shader=>{
+      shader.uniforms.bridgeMap={value:concreteMap};
+      shader.uniforms.bridgeBounds={value:new T.Vector2(deckStart,deckEnd)};
+      if(verge)shader.uniforms.vergeGrass={value:grass};
+      shader.vertexShader='attribute float roadStation; varying float pgStation; varying vec2 pgRoad;\n'
+        +(verge?'attribute float vergeBlend; varying float pgVerge;\n':'')+shader.vertexShader
+        .replace('#include <begin_vertex>','#include <begin_vertex>\npgStation=roadStation; pgRoad=position.xz;'
+          +(verge?' pgVerge=vergeBlend;':''));
+      shader.fragmentShader='uniform sampler2D bridgeMap; uniform vec2 bridgeBounds; varying float pgStation; varying vec2 pgRoad;\n'
+        +(verge?'uniform sampler2D vergeGrass; varying float pgVerge;\n':'')+surfaceNoise+shader.fragmentShader.replace('#include <map_fragment>', `
+          float deck=smoothstep(bridgeBounds.x-12.,bridgeBounds.x+4.,pgStation)
+            *(1.-smoothstep(bridgeBounds.y-4.,bridgeBounds.y+12.,pgStation));
+          vec3 gravel=texture2D(map,vMapUv).rgb;
+          float variation=pgNoise(pgRoad*.09);
+          ${verge?`
+            float coverage=smoothstep(.38,1.03,pgVerge+(pgNoise(pgRoad*2.7)-.5)*.42);
+            vec3 leafy=pgTexture(vergeGrass,pgRoad/4.7,variation)*vec3(.78,.92,.73);
+            gravel=mix(gravel,leafy,coverage*.85);
+          ` : ''}
+          vec3 paved=pgTexture(bridgeMap,pgRoad*.26,variation);
+          float seam=1.-smoothstep(.002,.006,abs(fract((pgStation-bridgeBounds.x)/46.)-.5));
+          float weather=.88+.16*pgNoise(vec2(pgStation*.13,pgRoad.y*.84));
+          vec3 deckStone=mix(vec3(.47,.49,.50),paved*vec3(1.00,1.02,1.02),.35)*weather*(1.-.47*seam);
+          diffuseColor.rgb*=mix(gravel,deckStone,deck);
+        `);
+    };
+  }
+  const ground = new T.MeshStandardMaterial({map:grass,color:0xd2ccae,roughness:1,envMapIntensity:.28,
+    emissive:0x273437,emissiveIntensity:.066});
   ground.onBeforeCompile = shader => {
     shader.uniforms.mountainRock = {value:rock};
     shader.uniforms.mountainSoil = {value:soil};
     shader.vertexShader = 'varying vec3 mountainPosition; varying vec3 mountainNormal;\n' + shader.vertexShader
       .replace('#include <begin_vertex>','#include <begin_vertex>\n mountainPosition=position; mountainNormal=normal;');
-    shader.fragmentShader = `
+    shader.fragmentShader = surfaceNoise + `
       uniform sampler2D mountainRock;
       uniform sampler2D mountainSoil;
       varying vec3 mountainPosition;
@@ -53,48 +74,81 @@ export function dressMountainSurface(root: T.Object3D, parts: readonly GroundPar
     ` + shader.fragmentShader.replace('#include <map_fragment>',`
       vec3 p=mountainPosition;
       vec3 n=normalize(mountainNormal);
-      float folds=sin(p.x*.028+p.z*.018)+.62*sin(p.z*.083-p.x*.037)+.24*sin(p.x*.39+p.z*.24);
+      float broad=pgNoise(p.xz*.017+7.);
+      float flecks=pgNoise(p.xz*.091+p.y*.006);
+      float variation=.62*broad+.38*flecks;
       float slope=1.-abs(n.y);
-      float exposed=smoothstep(.10,.40,slope+.035*folds)+.14*smoothstep(425.,545.,p.y);
+      float exposed=smoothstep(.10,.40,slope+.08*(variation-.5))+.14*smoothstep(425.,545.,p.y);
       float wallBlend=smoothstep(.10,.90,abs(n.z)/max(.001,abs(n.x)+abs(n.z)));
-      vec3 eastRock=texture2D(mountainRock,vec2(p.z,p.y)*.103).rgb;
-      vec3 northRock=texture2D(mountainRock,vec2(p.x,p.y)*.103).rgb;
-      vec3 strata=mix(eastRock,northRock,wallBlend);
-      strata*= .94+.086*sin(p.y*.31+p.z*.039-p.x*.027+.43*folds);
-      vec3 vegetation=texture2D(map,vMapUv).rgb;
-      vec3 loam=texture2D(mountainSoil,vMapUv*.73).rgb;
-      float scrub=smoothstep(-.45,1.18,folds+.55*smoothstep(365.,490.,p.y));
-      vec3 field=mix(vegetation*vec3(.73,.90,.70),loam*vec3(1.10,1.03,.79),scrub*.55);
+      vec2 fracture=vec2(pgNoise(p.xz*.043),pgNoise(vec2(p.y,p.x+p.z)*.068))-.5;
+      vec3 eastRock=pgTexture(mountainRock,vec2(p.z,p.y)*.103+fracture*.43,variation);
+      vec3 northRock=pgTexture(mountainRock,vec2(p.x,p.y)*.103+fracture*.43,variation);
+      float veins=pgNoise(vec2(p.y*.23,p.x*.018+p.z*.013)+fracture*.7);
+      float detail=1.-smoothstep(42.,230.,length(vViewPosition));
+      vec3 distantRock=mix(vec3(.19,.19,.18),vec3(.39,.35,.29),broad*.73+veins*.27);
+      vec3 strata=mix(distantRock,mix(eastRock,northRock,wallBlend),detail);
+      strata*=.82+.28*veins+.11*broad;
+      vec3 vegetation=pgTexture(map,vMapUv,variation);
+      vec3 loam=pgTexture(mountainSoil,vMapUv*.73,1.-variation);
+      float scrub=smoothstep(.24,.81,variation+.16*smoothstep(365.,490.,p.y));
+      vec3 field=mix(vegetation*vec3(.79,.91,.72),loam*vec3(1.10,1.03,.79),scrub*.60);
+      vec3 distantField=mix(vec3(.13,.16,.094),vec3(.33,.31,.20),scrub);
+      field=mix(distantField,field,detail);
+      field*=.82+.33*broad+.09*flecks;
       diffuseColor.rgb *= mix(field,strata*vec3(.85,.91,1.02),clamp(exposed,0.,1.));
     `);
   };
   const materials = {road,shoulder,ground};
+  const chunks = new Map<string, GroundPart[]>();
   for (const part of parts) {
     if (!part.indices.length) continue;
-    const geometry = new T.BufferGeometry();
-    const uv = new Float32Array(part.vertices.length/3*2);
-    const size = part.kind === 'ground' ? 4.7 : 2.65;
-    for (let i=0; i<uv.length/2; i++) {
-      uv[i*2] = part.vertices[i*3]/size;
-      uv[i*2+1] = part.vertices[i*3+2]/size;
+    const key = part.terrainTile
+      ? 'terrain:'+Math.floor(part.vertices[0]/512)+','+Math.floor(part.vertices[2]/512)
+      : part.kind+':'+Math.floor(part.station!/640);
+    const chunk=chunks.get(key);
+    if(chunk) chunk.push(part);
+    else chunks.set(key,[part]);
+  }
+  for (const [key, chunk] of chunks) {
+    const {kind,terrainTile}=chunk[0];
+    const count=chunk.reduce((sum,part)=>sum+part.vertices.length/3,0);
+    const positions=new Float32Array(count*3),colors=new Float32Array(count*3),uv=new Float32Array(count*2);
+    const indices=new (count<65536?Uint16Array:Uint32Array)(chunk.reduce((sum,part)=>sum+part.indices.length,0));
+    const vergeBlend=kind==='shoulder'?new Float32Array(count):undefined;
+    const roadStations=kind==='ground'?undefined:new Float32Array(count);
+    let vertex=0,index=0;
+    for(const part of chunk){
+      positions.set(part.vertices,vertex*3);
+      colors.set(part.colors,vertex*3);
+      if(part.vergeBlend)vergeBlend?.set(part.vergeBlend,vertex);
+      if(part.roadStations)roadStations?.set(part.roadStations,vertex);
+      for(const value of part.indices)indices[index++]=value+vertex;
+      vertex+=part.vertices.length/3;
     }
-    geometry.setAttribute('position',new T.BufferAttribute(part.vertices,3));
-    geometry.setAttribute('color',new T.BufferAttribute(part.colors,3));
-    geometry.setAttribute('uv',new T.BufferAttribute(uv,2));
-    if (part.vergeBlend) geometry.setAttribute('vergeBlend',new T.BufferAttribute(part.vergeBlend,1));
-    geometry.setIndex(new T.BufferAttribute(part.indices,1));
-    if (part.terrainTile) {
-      const normals = new Float32Array(part.vertices.length);
-      const normal = new T.Vector3();
-      for (let i=0; i<normals.length; i+=3) {
-        const x=part.vertices[i], z=part.vertices[i+2];
-        normal.set(groundY(x-8,z)-groundY(x+8,z),16,groundY(x,z-8)-groundY(x,z+8)).normalize();
-        normal.toArray(normals,i);
+    const size=kind==='ground'?4.7:2.65;
+    const normals=terrainTile?new Float32Array(positions.length):undefined;
+    for(let i=0;i<count;i++){
+      const x=positions[i*3],z=positions[i*3+2];
+      uv[i*2]=x/size;uv[i*2+1]=z/size;
+      if(normals){
+        const dx=gridHeight(x-8,z)-gridHeight(x+8,z),dz=gridHeight(x,z-8)-gridHeight(x,z+8);
+        const inverse=1/Math.sqrt(dx*dx+256+dz*dz);
+        normals[i*3]=dx*inverse;normals[i*3+1]=16*inverse;normals[i*3+2]=dz*inverse;
       }
-      geometry.setAttribute('normal',new T.BufferAttribute(normals,3));
-    } else geometry.computeVertexNormals();
-    const mesh = new T.Mesh(geometry,materials[part.kind]);
-    mesh.receiveShadow = true;
+    }
+    const geometry=new T.BufferGeometry();
+    geometry.setAttribute('position',new T.BufferAttribute(positions,3));
+    geometry.setAttribute('color',new T.BufferAttribute(colors,3));
+    geometry.setAttribute('uv',new T.BufferAttribute(uv,2));
+    if(vergeBlend)geometry.setAttribute('vergeBlend',new T.BufferAttribute(vergeBlend,1));
+    if(roadStations)geometry.setAttribute('roadStation',new T.BufferAttribute(roadStations,1));
+    geometry.setIndex(new T.BufferAttribute(indices,1));
+    if(normals)geometry.setAttribute('normal',new T.BufferAttribute(normals,3));
+    else geometry.computeVertexNormals();
+    geometry.computeBoundingSphere();
+    const mesh=new T.Mesh(geometry,materials[kind]);
+    mesh.name=key;
+    mesh.receiveShadow=true;
     root.add(mesh);
   }
   return rock;
@@ -107,6 +161,17 @@ function skyline(root: T.Object3D, height: Height) {
   const midpoint = extent.getCenter(new T.Vector3());
   horizon.translate(midpoint.x,0,midpoint.z);
   const close = bounds.clone().expandByScalar(638);
+  const ridges = (x:number,z:number) => {
+    const noise = (x:number,z:number) => {
+      const i=Math.floor(x),j=Math.floor(z),u=smoothstep(x-i,0,1),v=smoothstep(z-j,0,1);
+      const hash=(x:number,z:number)=>((Math.imul(x+176,747796405)^Math.imul(z-67,2891336453))>>>0)/4294967295;
+      return lerp(lerp(hash(i,j),hash(i+1,j),u),lerp(hash(i,j+1),hash(i+1,j+1),u),v);
+    };
+    const warp=178*(noise(x/1030,z/1030)-.5);
+    const main=1-Math.abs(2*noise((x+warp)/480,(z-warp)/480)-1);
+    const ridge=1-Math.abs(2*noise((.78*x+z)/310,(z-.51*x)/340)-1);
+    return 185*(main**2-.28)+59*(ridge**2-.29)+23*(noise(x/113,z/103)-.5);
+  };
   const position = horizon.getAttribute('position');
   const colors: number[] = [];
   const held = new Set<number>();
@@ -114,10 +179,11 @@ function skyline(root: T.Object3D, height: Height) {
   for (let i=0; i<position.count; i++) {
     const x=position.getX(i), z=position.getZ(i);
     const local = x>close.min.x && x<close.max.x && z>close.min.z && z<close.max.z;
-    const y = height(x,z);
+    const border=Math.max(close.min.x-x,x-close.max.x,close.min.z-z,z-close.max.z);
+    const y = height(x,z)+smoothstep(border,0,370)*ridges(x,z);
     if (local) held.add(i);
     position.setY(i,y-(local ? 15 : 2));
-    tint.copy(moss).lerp(slate,smoothstep(y,340,800)).multiplyScalar(.83+.16*Math.sin(x*.019+z*.027)**2);
+    tint.copy(moss).lerp(slate,smoothstep(y,340,800)).multiplyScalar(.89+.11*smoothstep(ridges(x,z),-60,150));
     colors.push(tint.r,tint.g,tint.b);
   }
   const original = horizon.index!.array;
@@ -153,11 +219,16 @@ function skyline(root: T.Object3D, height: Height) {
       }
       void main(){
         vec3 d=normalize(ray);
-        vec3 c=mix(horizonColor,zenith,smoothstep(.145,.73,d.y));
+        float sun=max(0.,dot(d,normalize(vec3(.339,.672,.659))));
+        vec3 c=mix(horizonColor,zenith,smoothstep(.025,.83,d.y));
+        vec3 warm=vec3(.26,.17,.095);
+        c+=warm*(.35*pow(sun,5.)+1.1*pow(sun,46.));
+        c=mix(c,horizonColor+warm*.17,exp(-max(0.,d.y)*12.)*.32);
         vec2 uv=d.xz/(.22+max(.0,d.y))*1.65;
         float vapor=.57*noise(uv)+.28*noise(uv*2.37)+.15*noise(uv*5.41);
         float cloud=smoothstep(.56,.78,vapor)*smoothstep(.15,.36,d.y)*(1.-smoothstep(.72,.98,d.y));
-        gl_FragColor=vec4(mix(c,cloudColor,cloud*.77),1.);
+        float high=smoothstep(.58,.78,noise(uv*1.9+vec2(7.,2.))*.68+noise(uv*4.1)*.32);
+        gl_FragColor=vec4(mix(c,cloudColor+warm*.13,clamp(cloud*.69+high*.17*smoothstep(.20,.64,d.y),0.,1.)),1.);
         #include <colorspace_fragment>
       }
     `,
@@ -170,35 +241,74 @@ function skyline(root: T.Object3D, height: Height) {
 }
 
 function creek(root: T.Object3D, groundY: Height) {
-  const positions: number[] = [], colors: number[] = [], indices: number[] = [];
-  const teal = new T.Color(0x406768), foam = new T.Color(0x90a5a1), tint = new T.Color();
-  const rows=300;
-  for (let row=0; row<=rows; row++) {
-    const transverse=-375+row*2.5;
-    const width=(8+1.6*Math.sin(row*.13)+.83*Math.sin(row*.24))*smoothstep(Math.min(row,rows-row),0,17);
-    const middle=gorgeRiverPoint(transverse);
-    const waterLevel=groundY(middle.x,middle.z)+1.25;
-    for (let col=0; col<5; col++) {
-      const p = gorgeRiverPoint(transverse,(col-2)/2*width);
-      positions.push(p.x,waterLevel,p.z);
-      const shore=Math.abs(col-2)/2;
-      tint.copy(teal).lerp(foam,.045+.19*shore**3+.14*Math.sin(row*.16+col*.60)**2);
+  const positions:number[]=[],colors:number[]=[],indices:number[]=[],bankFade:number[]=[];
+  const teal=new T.Color(0x355e62),shoal=new T.Color(0xa2b8ac),tint=new T.Color();
+  const rows=300, widthAt=(row:number)=>8+1.6*Math.sin(row*.13)+.83*Math.sin(row*.24);
+  for(let row=0;row<=rows;row++){
+    const along=-375+row*2.5, ends=smoothstep(Math.min(row,rows-row),0,34);
+    const middle=gorgeRiverPoint(along);
+    const waterY=groundY(middle.x,middle.z)+1.25;
+    for(let col=0;col<9;col++){
+      const cross=(col-4)/4,shore=Math.abs(cross);
+      const vertex=gorgeRiverPoint(along,cross*widthAt(row)*(1+.09*shore));
+      positions.push(vertex.x,waterY,vertex.z);
+      tint.copy(teal).lerp(shoal,.31*shore**3);
       colors.push(tint.r,tint.g,tint.b);
+      bankFade.push((1-smoothstep(shore,.64,1))*ends);
     }
-    if (!row) continue;
-    for (let col=0; col<4; col++) {
-      const a=(row-1)*5+col;
-      indices.push(a,a+1,a+5,a+1,a+6,a+5);
+    if(!row)continue;
+    for(let col=0;col<8;col++){
+      const i=(row-1)*9+col;
+      indices.push(i,i+1,i+9,i+1,i+10,i+9);
     }
   }
-  const geometry = new T.BufferGeometry();
+  const geometry=new T.BufferGeometry();
   geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
   geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  const mesh = new T.Mesh(geometry,new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.46,metalness:.12}));
+  geometry.setAttribute('bankFade',new T.Float32BufferAttribute(bankFade,1));
+  geometry.setIndex(indices);geometry.computeVertexNormals();
+  const flowClock={value:0};
+  const water=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.35,
+    metalness:.10,transparent:true,depthWrite:false,opacity:.92});
+  water.onBeforeCompile=shader=>{
+    shader.uniforms.creekClock=flowClock;
+    shader.vertexShader='attribute float bankFade; varying float pgBank; varying vec2 pgWater;\n'+shader.vertexShader
+      .replace('#include <begin_vertex>','#include <begin_vertex>\n pgWater=position.xz; pgBank=bankFade;');
+    shader.fragmentShader=surfaceNoise+'uniform float creekClock; varying float pgBank; varying vec2 pgWater;\n'
+      +shader.fragmentShader.replace('#include <color_fragment>',`
+        #include <color_fragment>
+        vec2 flow=vec2(pgWater.x*.48+pgWater.y*.16,pgWater.y*.72-pgWater.x*.12);
+        float ripples=pgNoise(flow+vec2(-creekClock*.75,creekClock*.17));
+        float streaks=pgNoise(flow*vec2(.29,4.)-vec2(creekClock*.53,.0));
+        float glints=smoothstep(.68,.91,ripples*.65+streaks*.35);
+        diffuseColor.rgb=diffuseColor.rgb*(.81+.37*ripples)+glints*vec3(.13,.21,.21);
+        diffuseColor.a*=pgBank;
+      `);
+  };
+  const mesh=new T.Mesh(geometry,water);
   mesh.name='Glass Creek';
   root.add(mesh);
+
+  const random=rng(4531),dummy=new T.Object3D();
+  for(const plants of [false,true]){
+    const shape=new T.IcosahedronGeometry(1,plants?0:1);
+    const bank=new T.InstancedMesh(shape,new T.MeshStandardMaterial({
+      color:plants?0x586b45:0x777c79,roughness:1,flatShading:true,
+    }),88);
+    for(let i=0;i<bank.count;i++){
+      const row=12+random()*(rows-24),side=i%2?1:-1;
+      const p=gorgeRiverPoint(-375+row*2.5,side*(widthAt(row)+.75+random()*(plants?7:3.8)));
+      const size=.34+random()*(plants?1.58:1.02);
+      dummy.position.set(p.x,groundY(p.x,p.z)+size*.16,p.z);
+      dummy.rotation.set(random()*.38,random()*Math.PI*2,0);
+      dummy.scale.set(size*1.2,plants?size*.88:size*.48,size*.78);
+      dummy.updateMatrix();bank.setMatrixAt(i,dummy.matrix);
+      bank.setColorAt(i,new T.Color().setScalar(.61+random()*.39));
+    }
+    bank.name=plants?'Glass Creek bank shrubs':'Glass Creek bank stones';
+    bank.computeBoundingSphere();bank.receiveShadow=true;root.add(bank);
+  }
+  return ()=>{flowClock.value=performance.now()/1000;};
 }
 
 const densityBands = [
@@ -231,7 +341,7 @@ function placePineglassTrees(root: T.Object3D, height: Height) {
     }
   }
   return plantForest(root,rng(4226),asset,height,{
-    bounds,candidates:0,setback:12,plantations,distance:(x,z)=>route.project(x,z).distance,cuts:[31,66,141,675],
+    bounds,candidates:0,setback:12,plantations,distance:(x,z)=>route.project(x,z).distance,cuts:[31,66,141,675],tileSize:384,
   });
 }
 
@@ -297,6 +407,7 @@ function vergeDetails(root: T.Object3D, height: Height, rockMap: T.Texture) {
       });
       mesh.computeBoundingSphere();
       mesh.receiveShadow=true;
+      if(type===1)mesh.layers.set(mirrorExcludedLayer);
       root.add(mesh);
       return [mesh];
     });
@@ -313,16 +424,18 @@ function vergeDetails(root: T.Object3D, height: Height, rockMap: T.Texture) {
 function trackFixtures(root: T.Object3D, height: Height) {
   const timber = new T.MeshStandardMaterial({color:0x634c38,roughness:.92});
   const gray = new T.MeshStandardMaterial({color:0x777975,metalness:.33,roughness:.78});
-  const concrete = new T.MeshStandardMaterial({color:0x89857b,roughness:.93});
+  const concrete = weatheredConcrete(new T.MeshStandardMaterial({color:0x89857b,roughness:.93}));
   const ochre = new T.MeshStandardMaterial({color:0xb76532,roughness:.81});
   const white = new T.MeshStandardMaterial({color:0xcccbc0,roughness:.92});
   const geo = new T.BoxGeometry(1,1,1);
+  const fixtureBoxes:T.Mesh<T.BufferGeometry,T.Material>[]=[];
   const box = (parent:T.Object3D, material:T.Material, w:number,h:number,d:number,x:number,y:number,z:number) => {
     const mesh=new T.Mesh(geo,material);
     mesh.position.set(x,y,z);
     mesh.scale.set(w,h,d);
     mesh.receiveShadow=true;
     parent.add(mesh);
+    fixtureBoxes.push(mesh);
     return mesh;
   };
   const at = (station: number, side = 0, onGround = false, parent = root) => {
@@ -334,9 +447,23 @@ function trackFixtures(root: T.Object3D, height: Height) {
     parent.add(group);
     return group;
   };
-  const board = (group: T.Object3D, title: string, label: string, w: number, h: number, y: number, z=0, dark=true) => {
-    const mesh = new T.Mesh(new T.PlaneGeometry(w,h),
-      new T.MeshStandardMaterial({map:signTexture(title,label,dark),roughness:.87}));
+  const warningTexture=(title:string,label:string)=>{
+    const canvas=document.createElement('canvas');
+    canvas.width=512;canvas.height=192;
+    const ctx=canvas.getContext('2d')!;
+    ctx.fillStyle='#201d16';ctx.fillRect(0,0,512,192);
+    ctx.fillStyle='#ffd33a';ctx.fillRect(9,9,494,174);
+    ctx.fillStyle='#17160e';ctx.textAlign='center';
+    ctx.font='bold 100px Arial';ctx.fillText(title,256,111,454);
+    ctx.font='bold 26px Arial';ctx.fillText(label,256,154,456);
+    const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;
+    return map;
+  };
+  const board = (group: T.Object3D, title: string, label: string, w: number, h: number, y: number, z=0, dark=true, warning=false) => {
+    const map=warning?warningTexture(title,label):signTexture(title,label,dark);
+    const material=new T.MeshStandardMaterial({map,roughness:.87,
+      ...(warning?{emissive:0xffffff,emissiveMap:map,emissiveIntensity:.16}:{})});
+    const mesh=new T.Mesh(new T.PlaneGeometry(w,h),material);
     mesh.position.set(0,y,z);
     group.add(mesh);
   };
@@ -362,9 +489,6 @@ function trackFixtures(root: T.Object3D, height: Height) {
   for (const [station,side,title,caption] of [
     [23,1,'FOREST SPRINT','608 M STRAIGHT'],
     [mountainQuarry.entry-250,-1,'250','QUARRY HOOK'],
-    [mountainQuarry.entry-150,-1,'150','HEAVY BRAKING'],
-    [mountainQuarry.entry-75,-1,'75','RIGHT HAIRPIN'],
-    [mountainQuarry.entry-38,-1,'↱','RIGHT HAIRPIN'],
     [712,1,'QUARRY CUT','LINKED TURNS'],
     [1364,-1,'SKYLINE','BLIND CREST AHEAD'],
     [2003,1,'SPRUCE BOWL','OPENS LEFT  /  CUTBACK BELOW'],
@@ -374,7 +498,6 @@ function trackFixtures(root: T.Object3D, height: Height) {
     [mountainGorge.deckEnd+64,1,'120','UPHILL RIGHT HAIRPIN'],
     [5005,1,'WATCHTOWER','DOUBLE LEFT  /  TIGHTENS'],
     [5472,1,'VALLEY DESCENT','STEEP GRADE AHEAD'],
-    [5676,-1,'↱','RIGHT HAIRPIN'],
   ] as const) {
     const s = route.sampleAt(station);
     const group = at(station,side*(s.halfWidth+mountainShoulderWidth(station)+.64));
@@ -382,11 +505,48 @@ function trackFixtures(root: T.Object3D, height: Height) {
     box(group,gray,1.78,.69,.06,0,1.75,.02);
     board(group,title,caption,1.75,.655,1.75,.06,false);
   }
-  for (const distance of [624,643,662,681]) {
-    const station=route.sampleAt(distance);
-    const group=at(distance,-(station.halfWidth+mountainShoulderWidth(distance)+.46));
-    box(group,gray,.12,1.54,.13,0,.70,0);
-    board(group,'› ›','QUARRY HOOK',1.75,.65,1.31,.08);
+  const roadsideStand=(station:number,side:number)=>{
+    const s=route.sampleAt(station);
+    return at(station,side*(s.halfWidth+mountainShoulderWidth(station)+1.33));
+  };
+  const warning=(distance:number,side:number,title:string,caption:string)=>{
+    const group=roadsideStand(distance,side);
+    group.name='Pineglass warning '+title+' '+caption;
+    box(group,gray,.12,2.4,.12,0,.75,0);
+    board(group,title,caption,2.25,.88,1.93,.08,false,true);
+  };
+  const turns=[
+    [1,'QUARRY HOOK',[150,75]],
+    [11,'SPRUCE CUTBACK',[150,90]],
+    [18,'CAIRN HAIRPIN',[135,68]],
+    [22,'WATCHTOWER',[180,100]],
+    [23,'WATCHTOWER EXIT',[90,45]],
+    [25,'VALLEY HAIRPIN',[200,120,60]],
+  ] as const;
+  for(const [id,title,approach] of turns){
+    const bend=route.bends[id-1];
+    const side=bend.turn,arrow=side<0?'› ›':'‹ ‹';
+    for(const distance of approach) warning(bend.entry-distance,side,distance+' m '+arrow[0],title);
+    for(const advance of [-29,10,36]) warning(bend.entry+advance,side,arrow,title);
+  }
+  for(const [index,gate] of mountainSectors.entries()){
+    const distance=route.gates[gate].distance;
+    for(const side of [-1,1]){
+      const group=roadsideStand(distance,side);
+      group.name='Pineglass sector '+(index+1);
+      box(group,gray,.12,2.34,.12,0,.68,0);
+      board(group,'S'+(index+1),'SECTOR SPLIT',1.48,.67,1.82,.08,false,true);
+    }
+  }
+  const finishPost=at(route.finish+18,route.sampleAt(route.finish+18).halfWidth+4.1);
+  box(finishPost,concrete,3.1,.24,2.6,0,-.12,0);
+  box(finishPost,timber,2.58,2.18,1.92,0,1.0,0);
+  box(finishPost,gray,2.95,.18,2.22,0,2.17,0);
+  board(finishPost,'TIMING','FINISH CONTROL',1.86,.58,1.54,1.01);
+  for(const side of [-1,1]){
+    const fence=at(route.finish+31,side*(route.sampleAt(route.finish+31).halfWidth+3.6));
+    for(const z of [-2.8,0,2.8])box(fence,timber,.13,1.1,.13,0,.51,z);
+    for(const y of [.40,.81])box(fence,timber,.075,.105,5.64,0,y,0);
   }
   // The watch platform has timber braces, a pitched roof and a small anemometer.
   const lookout = at(4475,-25,true);
@@ -438,7 +598,7 @@ function trackFixtures(root: T.Object3D, height: Height) {
     root.add(girder);
   }
   const soffit=new T.MeshStandardMaterial({color:0x485d60,roughness:.78,metalness:.23,side:T.DoubleSide});
-  const slab=new T.MeshStandardMaterial({color:0xb7b2a4,roughness:.88,side:T.DoubleSide});
+  const slab=weatheredConcrete(new T.MeshStandardMaterial({color:0xb7b2a4,roughness:.88,side:T.DoubleSide}));
   addGirder(slab,w=>[[-w,-.12],[w,-.12],[w-.24,-.76],[-w+.24,-.76]]);
   addGirder(soffit,(_,h)=>[[-4.22,-.72],[4.22,-.72],[2.62,-h],[-2.62,-h]]);
   for (const d of piers) {
@@ -461,19 +621,22 @@ function trackFixtures(root: T.Object3D, height: Height) {
     box(section,concrete,13.95,depth,3.55,0,-depth/2-.61,0);
     box(section,gray,13.5,.51,3.64,0,-.57,0);
   }
+  root.updateMatrixWorld(true);
   bridge.updateMatrixWorld(true);
-  const deckParts = new Map<T.Material, T.Matrix4[]>();
-  bridge.traverse(object => {
-    if (!(object instanceof T.Mesh)) return;
-    const material = object.material as T.Material;
-    const instances = deckParts.get(material) ?? [];
-    instances.push(object.matrixWorld.clone());
-    deckParts.set(material,instances);
-  });
-  for (const [material,matrices] of deckParts) {
-    const mesh = new T.InstancedMesh(geo,material,matrices.length);
-    mesh.name = 'Glass Gorge structure';
-    matrices.forEach((matrix,i) => mesh.setMatrixAt(i,matrix));
+  const instances = new Map<string,{material:T.Material; matrices:T.Matrix4[]; bridge:boolean}>();
+  for(const box of fixtureBoxes){
+    const isBridge=box.parent?.parent===bridge;
+    const x=Math.floor(box.matrixWorld.elements[12]/320),z=Math.floor(box.matrixWorld.elements[14]/320);
+    const key=[box.material.id,x,z,isBridge].join(',');
+    let batch=instances.get(key);
+    if(!batch){batch={material:box.material,matrices:[],bridge:isBridge};instances.set(key,batch);}
+    batch.matrices.push(box.matrixWorld.clone());
+    box.removeFromParent();
+  }
+  for(const {material,matrices,bridge:isBridge} of instances.values()){
+    const mesh=new T.InstancedMesh(geo,material,matrices.length);
+    mesh.name=isBridge?'Glass Gorge structure':'Pineglass roadside structures';
+    matrices.forEach((matrix,i)=>mesh.setMatrixAt(i,matrix));
     mesh.computeBoundingSphere();
     mesh.receiveShadow=true;
     root.add(mesh);
@@ -491,11 +654,12 @@ function trackFixtures(root: T.Object3D, height: Height) {
 export async function dressMountainLandscape(root: T.Object3D, groundY: Height, farHeight: Height, rock: T.Texture) {
   const updateSky = skyline(root,farHeight);
   const updateDetails = vergeDetails(root,groundY,rock);
-  creek(root,groundY);
+  const updateCreek=creek(root,groundY);
   const gantry = trackFixtures(root,groundY);
   const updateForest = await placePineglassTrees(root,groundY);
   return {gantry,updateVegetation(eye: T.Vector3) {
     updateSky(eye);
+    updateCreek();
     updateDetails(eye);
     updateForest(eye);
   }};

@@ -36,14 +36,6 @@ async function configure(page){
         car.parkingBrake=true;
         for(let i=0;i<130;i++)car.update(neutral);
         car.parkingBrake=false;
-        if(speed>0){
-          // A paced setup needs a road-speed gear and matching shaft RPM.
-          const {spec}=car;
-          const rpm=spec.gears.map(ratio=>speed*60*ratio*spec.finalDrive/(2*Math.PI*spec.radius));
-          const gear=rpm.findIndex(value=>value<spec.redline*.75);
-          car.gear=gear<0?spec.gears.length:gear+1;
-          car.rpm=Math.max(spec.idle,rpm[car.gear-1]);
-        }
         car.body.setLinvel(route.sampleAt(station).forward.setY(0).normalize().multiplyScalar(speed),true);
         // Feed the normal route up to the test location, so scenery shots
         // keep the live timing HUD even when starting midway through a stage.
@@ -136,7 +128,7 @@ async function checkDriving(page,model){
 
   await prepare(page,{station:182,speed:38});
   shots.fastLoose=await advance(page,1.65,'coast');
-  assert.ok(shots.fastLoose.speedKph>115&&shots.fastLoose.active>22,JSON.stringify(shots.fastLoose));
+  assert.ok(shots.fastLoose.speedKph>115&&shots.fastLoose.active>22);
   await capture(page,model+'-forest-speed',true);
   const cockpitFrame=await page.evaluate(()=>apexDiagnostics.state().drawFrames);
   await page.locator('[data-camera=cockpit]').click();

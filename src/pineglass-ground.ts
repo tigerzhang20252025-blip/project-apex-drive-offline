@@ -13,6 +13,8 @@ export type GroundPart = {
   colors: Float32Array;
   vergeBlend?: Float32Array;
   terrainTile?: boolean;
+  station?: number;
+  roadStations?: Float32Array;
 };
 
 type TerrainLocation = ReturnType<StageAlignment['project']>;
@@ -36,12 +38,15 @@ export function createPineglassGround(
     for(let u=a-2;u<=a+2;u++)for(let v=b-2;v<=b+2;v++)vicinity.add(u+','+v);
   }
   const parts: GroundPart[] = [];
-  const heights = new Map<string,number>();
+  const heights = new Map<number,Map<number,number>>();
   const gridHeight = (x: number, z: number) => {
-    const key = x+','+z;
-    let value = heights.get(key);
-    if (value === undefined) { const keyInVicinity=Math.floor(x/vicinitySize)+','+Math.floor(z/vicinitySize);
-      value = profile.height(x,z,vicinity.has(keyInVicinity)?project(x,z):undefined); heights.set(key,value); }
+    let row=heights.get(x);
+    if(!row){row=new Map();heights.set(x,row);}
+    const cached=row.get(z);
+    if(cached!==undefined)return cached;
+    const keyInVicinity=Math.floor(x/vicinitySize)+','+Math.floor(z/vicinitySize);
+    const value=profile.height(x,z,vicinity.has(keyInVicinity)?project(x,z):undefined);
+    row.set(z,value);
     return value;
   };
   // The same diagonal and samples as the underlying terrain tiles. Shoulder
@@ -56,24 +61,26 @@ export function createPineglassGround(
   const cells = tileSize/cellSize;
   for(let x0=Math.floor(bounds.min.x/tileSize)*tileSize;x0<bounds.max.x;x0+=tileSize){
     for(let z0=Math.floor(bounds.min.z/tileSize)*tileSize;z0<bounds.max.z;z0+=tileSize){
-      const vertices:number[] = [], indices:number[] = [], colors:number[] = [];
+      const vertices=new Float32Array((cells+1)**2*3),indices=new Uint32Array(cells*cells*6);
+      const colors=new Float32Array(vertices.length).fill(1);
+      let vertex=0,index=0;
       for(let j=0;j<=cells;j++)for(let i=0;i<=cells;i++){
         const x=x0+i*cellSize,z=z0+j*cellSize;
-        vertices.push(x,gridHeight(x,z),z);
-        const shade=.81+.11*Math.sin(x*.019+Math.sin(z*.027)*1.8)+.07*Math.cos(z*.045-x*.017);
-        colors.push(shade,shade,shade*.93);
+        vertices[vertex++]=x;vertices[vertex++]=gridHeight(x,z);vertices[vertex++]=z;
         if(i<cells&&j<cells){
           const k=j*(cells+1)+i;
-          indices.push(k,k+cells+1,k+1,k+cells+1,k+cells+2,k+1);
+          indices[index++]=k;indices[index++]=k+cells+1;indices[index++]=k+1;
+          indices[index++]=k+cells+1;indices[index++]=k+cells+2;indices[index++]=k+1;
         }
       }
-      parts.push({kind:'ground', terrainTile:true, vertices:new Float32Array(vertices), indices:new Uint32Array(indices), colors:new Float32Array(colors)});
+      parts.push({kind:'ground',terrainTile:true,vertices,indices,colors});
     }
   }
   const addRibbon = (first: number,last: number,kind: 'road'|'shoulder'|'ground',side: number) => {
     const vertices:number[] = [], indices:number[] = [], colors:number[] = [];
     const columns = kind==='road'?[-1,-.82,-.62,-.43,-.23,0,.23,.43,.62,.82,1]:kind==='shoulder'?[0,1]:[0,.38,.74,1];
     const stride=columns.length;
+    const roadStations=kind==='ground'?undefined:[] as number[];
     const vergeBlend = profile.blendShoulders && kind==='shoulder' ? [] as number[] : undefined;
     for(let i=first;i<=last;i++){
       const s=meshStations[i];
@@ -89,6 +96,7 @@ export function createPineglassGround(
           lerp(crown-.08,groundY(x,z)-.07,smoothstep(column,0,1));
         vertices.push(x,y,z);
         vergeBlend?.push(column);
+        roadStations?.push(s.distance);
         const rut=Math.exp(-((Math.abs(across)-1.55)**2)/.84);
         const band=kind==='road'?.98-.13*rut:kind==='shoulder'?.88:.84;
         const tint=band+.045*Math.sin(x*.089+z*.048)+.036*Math.sin(s.distance*.095+across*.67);
@@ -104,8 +112,9 @@ export function createPineglassGround(
       }
     }
     if (!indices.length) return; // A terrain ribbon can lie entirely below the bridge deck.
-    parts.push({kind,vertices:new Float32Array(vertices),indices:new Uint32Array(indices),colors:new Float32Array(colors),
-      ...(vergeBlend ? {vergeBlend:new Float32Array(vergeBlend)} : {})});
+    parts.push({kind,station:meshStations[first].distance,vertices:new Float32Array(vertices),indices:new Uint32Array(indices),colors:new Float32Array(colors),
+      ...(vergeBlend ? {vergeBlend:new Float32Array(vergeBlend)} : {}),
+      ...(roadStations ? {roadStations:new Float32Array(roadStations)} : {})});
   };
   for(let first=0;first<meshStations.length-1;first+=104){
     const last=Math.min(first+104,meshStations.length-1);
@@ -115,7 +124,7 @@ export function createPineglassGround(
       addRibbon(first,last,'ground',side);
     }
   }
-  return { parts, groundY };
+  return { parts, groundY, gridHeight };
 }
 
 export function addPineglassColliders(world: RAPIER.World, parts: readonly GroundPart[]) {

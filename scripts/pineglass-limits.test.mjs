@@ -123,3 +123,25 @@ test('a low flight can cross a bridge gate, while a fall invalidates timing and 
   assert.equal(timer.passedGates,deckEntryCount+1);
   assert.equal(timer.count,0);
 });
+
+test('short reversing keeps the stage valid but going back more than 11 m invalidates it',()=>{
+  const timing=new StageTiming(track);
+  timing.launch();
+  feed(timing,-4,48);
+  const passed=timing.passedGates;
+  const reverseTo=(from,to)=>{
+    for(let distance=from;distance>=to;distance-=.25){
+      const road=route.sampleAt(distance);
+      road.p.y+=.36;
+      timing.step(road.p,road.forward,-30,stepTime);
+    }
+  };
+  reverseTo(47.75,40);
+  assert.equal(timing.status,'running');
+  assert.equal(timing.passedGates,passed);
+  feed(timing,40.25,49);
+  reverseTo(48.75,36.5);
+  assert.equal(timing.status,'invalid');
+  assert.equal(timing.reason,'Wrong direction');
+  assert.equal(timing.passedGates,passed);
+});

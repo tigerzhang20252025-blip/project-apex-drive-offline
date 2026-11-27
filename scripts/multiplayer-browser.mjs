@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { defaultTrack, isTrackId, trackIdentities } from '../multiplayer-poc/src/tracks.ts';
+import { defaultTrack, isTrackId, trackIdentities } from '../shared/tracks.ts';
 import { launchTestBrowser } from './test-browser.mjs';
 
 const base = process.argv[2] ?? 'http://127.0.0.1:4187/';
@@ -76,7 +76,12 @@ async function start(a,b) {
   await a.locator('#online-ready').click();
   await b.locator('#online-ready').click();
   await a.locator('#online-start').click();
-  await Promise.all([a,b].map(page=>page.locator('#online-hud').waitFor({timeout:15_000})));
+  try {
+    await Promise.all([a,b].map(page=>page.locator('#online-hud').waitFor({timeout:15_000})));
+  } catch (cause) {
+    const status=await Promise.all([a,b].map(page=>page.locator('#online-status').textContent()));
+    throw new Error('The session did not start ('+status.join(' / ')+').',{cause});
+  }
   const startTime = await Promise.all([a,b].map(page=>page.evaluate(()=>new Promise(resolve=>{
     const sample=()=>{
       const info=window.apexDiagnostics.multiplayer();
@@ -100,7 +105,7 @@ async function stats(page, ms=1200) {
   const after = await state(page);
   const sorted=after.fpsSamples.slice(before.fpsSamples.length).sort((a,b)=>a-b);
   const at=p=>sorted[Math.max(0,Math.ceil(sorted.length*p)-1)];
-  return {frames:sorted.length, medianFrameMs:at(.5), p95FrameMs:at(.95), draws:after.draws, triangles:after.triangles};
+  return {frames:sorted.length, medianFrameMs:at(.5), p95FrameMs:at(.95), draws:after.draws, mirrorDraws:after.mirrorDraws, triangles:after.triangles};
 }
 
 async function stageScene(page) {
@@ -218,6 +223,23 @@ try {
   assert.equal(await b.locator('#online-track').inputValue(),course);
   assert.ok(await b.locator('#online-track').isDisabled());
   await ready(a,true);
+  if(stageCourse){
+    await a.locator('#online-ready').evaluate(button=>{for(let i=0;i<10;i++)button.click();});
+    await waitText(a,'#online-ready','Unready');
+    assert.ok((await network(a)).online);
+    await delay(240);
+    await a.locator('#online-ready').click();
+    await a.waitForFunction(()=>document.querySelector('#online-ready').textContent==='Ready');
+    await a.evaluate(({id,revision})=>{
+      const socket=window.apexTestRelaySocket;
+      for(let i=0;i<23;i++)socket.send(JSON.stringify({type:'ready',ready:false,track:id,revision}));
+    },trackIdentities[course]);
+    await waitText(a,'#online-status','Slow down a moment.');
+    assert.ok((await network(a)).online);
+    // The synthetic burst drains the whole bucket; let the relay refill before sending Ready and Start.
+    await delay(1200);
+    summary.coverage.readyBurst=true;
+  }
   await screenshot(a,'lobby',true);
   if(stageCourse){
     const [first,second]=await Promise.all([stageScene(a),stageScene(b)]);
@@ -244,6 +266,11 @@ try {
     }
     if (!summary.combos.length) {
       summary.online = await stats(a,1800);
+      if(stageCourse){
+        await a.locator('[data-camera=cockpit]').click();
+        summary.onlineCockpit=await stats(a,1800);
+        await a.locator('[data-camera=chase]').click();
+      }
       const before=(await state(a)).position;
       await a.keyboard.down('w');
       await a.waitForFunction(speed=>window.apexDiagnostics.state().speed>speed,stageCourse?12:6,{timeout:12_000});
@@ -253,13 +280,13 @@ try {
         summary.coverage.shortStall=await a.evaluate(async()=>{
           const {laps}=apexDiagnostics.inspect;
           const before=laps.elapsed;
-          const until=performance.now()+195;
+          const until=performance.now()+460;
           while(performance.now()<until) { /* Simulate a main-thread rendering stall. */ }
           for(let i=0;i<4;i++)await new Promise(requestAnimationFrame);
           return {status:laps.status,advancedMs:Math.round((laps.elapsed-before)*1000)};
         });
         assert.equal(summary.coverage.shortStall.status,'running');
-        assert.ok(summary.coverage.shortStall.advancedMs>=180);
+        assert.ok(summary.coverage.shortStall.advancedMs>=425);
         summary.coverage.dust=[];
         for(const [index,[driver,watcher]] of [[a,b],[b,a]].entries()){
           await driver.keyboard.down('w');
@@ -346,7 +373,33 @@ try {
       await delay(600);
       assert.equal((await network(a)).session.id,(await network(b)).session.id);
       assert.ok(Math.hypot(...(await state(b)).position.map((n,i)=>n-peerSpawn[i]))<3,'reset remains local');
-      if(stageCourse)summary.coverage.recovery=await verifyRecovery(a,b);
+      if(stageCourse){
+        summary.coverage.recovery=await verifyRecovery(a,b);
+        const original=a.viewportSize();
+        for(const [label,viewport,view] of [
+          ['desktop',original,'chase'],['narrow-hood',{width:420,height:760},'hood'],['narrow-cockpit',{width:420,height:760},'cockpit'],
+        ]){
+          await a.setViewportSize(viewport);
+          await a.locator('[data-camera='+view+']').click();
+          await a.evaluate(()=>{
+            const message=document.querySelector('#recovery-message');
+            message.hidden=false;
+            message.textContent='Recovering in 1.0 s';
+          });
+          const intersections=await a.evaluate(()=>{
+            const selectors=['#stage-recovery','#online-hud','.view-group','#telemetry'];
+            const boxes=selectors.filter(s=>{
+              const node=document.querySelector(s);
+              return !node.hidden&&getComputedStyle(node).display!=='none';
+            }).map(s=>[s,document.querySelector(s).getBoundingClientRect()]);
+            return boxes.flatMap(([a,x],i)=>boxes.slice(i+1).filter(([,y])=>
+              x.left<y.right&&x.right>y.left&&x.top<y.bottom&&x.bottom>y.top).map(([b])=>[a,b]));
+          });
+          assert.deepEqual(intersections,[],label);
+          await screenshot(a,'session-panels-'+label);
+        }
+        await a.setViewportSize(original);
+      }
       const offline = Date.now();
       await a.context().setOffline(true);
       await a.evaluate(()=>window.apexTestRelaySocket.close(4000,'Simulated interruption'));
@@ -367,22 +420,54 @@ try {
   await a.locator('#online-mode').selectOption('challenge');
   await b.waitForFunction(()=>document.querySelector('#online-mode').value==='challenge');
   assert.equal(await b.locator('#online-mode option[value=challenge]').textContent(),stageCourse?'Best Stage Challenge':'Best Lap Challenge');
+  if(stageCourse){
+    await start(a,b);
+    await a.locator('#online-end').click();
+    await Promise.all([a,b].map(page=>page.locator('#online-room').waitFor()));
+    summary.coverage.earlyChallengeEnd=true;
+  }
   const skewMs=await start(a,b);
   const invalid=await a.evaluate(()=>window.apexDiagnostics.timeLapPath(185,true));
   assert.equal(invalid.count,0);
-  await delay(stageCourse?35_000:29_000);
-  const [lapA,lapB]=await Promise.all([a,b].map((page,i)=>page.evaluate(speed=>window.apexDiagnostics.timeLapPath(speed),(stageCourse?[195,185]:[185,175])[i])));
+  let lapA,lapB;
+  if(stageCourse){
+    await a.keyboard.press('r');
+    await a.keyboard.down('w');
+    try {
+      await a.waitForFunction(()=>apexDiagnostics.inspect.laps.status==='running');
+    } finally {
+      await a.keyboard.up('w');
+    }
+    const suspended=await a.evaluate(()=>{
+      Object.defineProperty(document,'hidden',{configurable:true,value:true});
+      document.dispatchEvent(new Event('visibilitychange'));
+      Reflect.deleteProperty(document,'hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+      return apexDiagnostics.inspect.laps.reason;
+    });
+    assert.equal(suspended,'Tab suspended');
+    summary.coverage.visibility=suspended;
+    const {session}=await network(a);
+    const duration=session.ends-session.starts;
+    const elapsed=(page,ms)=>page.waitForFunction(ms=>apexDiagnostics.multiplayer().remaining<=-ms,ms,{timeout:42_000});
+    await elapsed(b,36_000);
+    lapB=await b.evaluate(()=>apexDiagnostics.timeLapPath(185));
+    await elapsed(a,duration-270);
+    await a.context().setOffline(true);
+    await a.evaluate(()=>window.apexTestRelaySocket.close(4000,'Finish during reconnection'));
+    await a.waitForFunction(()=>!apexDiagnostics.multiplayer().online);
+    lapA=await a.evaluate(()=>apexDiagnostics.timeLapPath(195));
+    await elapsed(a,duration+80);
+    await a.context().setOffline(false);
+    summary.coverage.finishThroughReconnect=true;
+  }else{
+    await delay(29_000);
+    [lapA,lapB]=await Promise.all([a,b].map((page,i)=>page.evaluate(speed=>window.apexDiagnostics.timeLapPath(speed),[185,175][i])));
+  }
   assert.equal(lapA.count,1);
   assert.equal(lapB.count,1);
-  await a.waitForFunction(()=>window.apexDiagnostics.multiplayer().session.results.every(row=>row.best!==null),null,{timeout:6_000});
-  if(stageCourse){
-    const peer=await network(b);
-    await a.keyboard.press('r');
-    await a.waitForFunction(()=>apexDiagnostics.inspect.laps.status==='waiting');
-    const after=await network(b);
-    assert.equal(after.session.id,peer.session.id);
-    assert.deepEqual(after.session.results[1].bestLap,peer.session.results[1].bestLap);
-  }
+  await b.waitForFunction(()=>window.apexDiagnostics.multiplayer().session.results.every(row=>row.best!==null),null,{timeout:6_000});
+
   await Promise.all([a,b].map(page=>page.locator('#online-finish').waitFor({timeout:20_000})));
   await screenshot(a,'challenge-results');
   const results=(await network(a)).session.results;

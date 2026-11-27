@@ -1,18 +1,20 @@
 import type { Scene } from 'three';
 import {
   finishGraceMs, gameVersion, isCar, isMode,
-} from '../multiplayer-poc/src/game.ts';
+} from '../shared/game.ts';
 import type {
   CarId, CompletionCommand, GameCommand, LiveRoom, Player, Progress, Result, Seat, Session, Splits, VehicleSample,
-} from '../multiplayer-poc/src/game.ts';
-import { attemptName, challengeName, defaultTrack, isTrackId, trackIdentities, type TrackId, type TrackIdentity } from '../multiplayer-poc/src/tracks.ts';
-import { protocol } from '../multiplayer-poc/src/protocol.ts';
-import type { Ack, Grant, ServerMessage } from '../multiplayer-poc/src/protocol.ts';
+} from '../shared/game.ts';
+import { attemptName, challengeName, defaultTrack, isTrackId, trackIdentities, type TrackId, type TrackIdentity } from '../shared/tracks.ts';
+import { protocol } from '../shared/protocol.ts';
+import type { Ack, Grant, ServerMessage } from '../shared/protocol.ts';
 import { lapTime, sectorTime } from './lap-timing.ts';
 import { RemoteCar } from './remote-car.ts';
 import { vehicles } from './vehicle-registry.ts';
 
 const sendPeriod = 1000 / 15;
+const disconnectGraceMs = 4_000;
+const completionRetryMs = 250;
 const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const text = (element: HTMLElement, value: string) => { if (element.textContent !== value) element.textContent = value; };
 const dateAt = () => performance.timeOrigin + performance.now();
@@ -24,7 +26,7 @@ type Callbacks = {
   changeTrack: (id:TrackId) => Promise<boolean>;
   enter: (session: Session, slot: Seat) => void;
   exit: () => void;
-  interrupted: (reason: string) => void;
+  interrupted: (expired?:boolean) => void;
   unlockAudio: () => void;
 };
 
@@ -32,8 +34,7 @@ type RequestError = Error & { status?: number };
 
 function endpoint() {
   if (import.meta.env.VITE_MULTIPLAYER_URL) return new URL(import.meta.env.VITE_MULTIPLAYER_URL).origin;
-  if (import.meta.env.DEV && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return 'http://127.0.0.1:8788';
-  return location.origin;
+  return /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'http://127.0.0.1:8788' : location.origin;
 }
 
 const elapsedText = (ms: number | null | undefined) => lapTime(ms == null ? null : ms / 1000);
@@ -56,6 +57,8 @@ export class Multiplayer {
   private disconnectedAt = 0;
   private nextSend = 0;
   private nextTiming = 0;
+  private nextCompletion = 0;
+  private lastLobbyControl = new Map<GameCommand['type'], number>();
   private connectTimer?: number;
   private pingTimer?: number;
   private retryTimer?: number;
@@ -87,13 +90,7 @@ export class Multiplayer {
     byId('online-create').addEventListener('click', () => void this.admit('create'));
     byId('online-join').addEventListener('submit', event => { event.preventDefault(); void this.admit('join'); });
     byId('online-copy').addEventListener('click', () => {
-      if (!this.grant) return;
-      const clipboard = navigator.clipboard;
-      if (!clipboard) {
-        this.notify('Select the room code to copy it.');
-        return;
-      }
-      void clipboard.writeText(this.code).then(
+      if (this.grant) void navigator.clipboard.writeText(this.code).then(
         () => this.notify('Room code copied.'), () => this.notify('Select the room code to copy it.'));
     });
     for (const id of ['online-leave', 'online-track-leave', 'online-result-leave']) {
@@ -137,6 +134,9 @@ export class Multiplayer {
   get track() { return this.state?.track ?? this.callbacks.track(); }
   get slot() { return this.seat; }
   get connected() { return this.online; }
+  get timingConnectionExpired() {
+    return this.mode === 'challenge' && this.disconnectedAt !== 0 && dateAt() - this.disconnectedAt >= disconnectGraceMs;
+  }
   get prestart() { return !!this.session && this.serverNow() < this.session.starts; }
   get finished() { return this.session?.ends != null && this.serverNow() >= this.session.ends; }
   get diagnostics() {
@@ -234,11 +234,12 @@ export class Multiplayer {
   private message(message: ServerMessage) {
     switch (message.type) {
       case 'welcome':
+        if(this.timingConnectionExpired)this.callbacks.interrupted(true);
         this.online = true;
         this.retry = this.disconnectedAt = 0;
         this.seat = message.slot as Seat;
         this.seq = 0;
-        this.nextSend = this.nextTiming = 0;
+        this.nextSend = this.nextTiming = this.nextCompletion = 0;
         this.ack = undefined;
         this.ping = undefined;
         this.lastPong = dateAt();
@@ -374,7 +375,7 @@ export class Multiplayer {
     if (!this.stayOpen || !this.grant) return;
     if (!this.disconnectedAt) {
       this.disconnectedAt = dateAt();
-      this.callbacks.interrupted('Connection interrupted');
+      this.callbacks.interrupted();
     }
     this.remote.clear();
     this.notify('Connection interrupted. Reconnecting…');
@@ -432,6 +433,14 @@ export class Multiplayer {
   }
 
   private command(message: GameCommand) {
+    if (message.type === 'ready' || message.type === 'mode' || message.type === 'track') {
+      const now = performance.now();
+      if (now - (this.lastLobbyControl.get(message.type) ?? -Infinity) < 220) {
+        this.renderLobby();
+        return;
+      }
+      this.lastLobbyControl.set(message.type, now);
+    }
     if (!this.online || !this.send(message)) {
       const error = 'The room is reconnecting. Try again shortly.';
       this.notify(error);
@@ -454,12 +463,17 @@ export class Multiplayer {
     }
   }
 
-  submitAttempt(number: number, splits: Splits) {
+  submitAttempt(number: number, splits: Splits, completedAt=this.serverNow()):boolean {
     const session = this.session;
-    if (!session || this.finished || !this.online) return;
-    this.completions.push({type:attemptName(session.track), session:session.id, revision:session.track.revision,
-      completedAt:Math.round(this.serverNow()), number, splits});
-    this.send(this.completions.at(-1)!);
+    const end = session?.ends ?? Infinity;
+    if (!session || session.id !== this.active || completedAt < session.starts ||
+        completedAt > end || this.serverNow() > end + finishGraceMs) return false;
+    const attempt:CompletionCommand={type:attemptName(session.track),session:session.id,revision:session.track.revision,
+      completedAt:Math.round(completedAt),number,splits};
+    if (this.completions.push(attempt) === 1 && this.send(attempt)) {
+      this.nextCompletion=performance.now()+completionRetryMs;
+    }
+    return true;
   }
 
   tick(now: number, dt: number, sample: () => VehicleSample, timing: () => Progress) {
@@ -472,7 +486,13 @@ export class Multiplayer {
     }
     const serverNow = this.serverNow();
     this.remote.draw(serverNow, dt);
-    if (!this.online || (session.ends !== null && serverNow >= session.ends)) return;
+    if (!this.online) return;
+    const end=session.ends??Infinity;
+    if (this.completions[0] && serverNow <= end + finishGraceMs && now >= this.nextCompletion) {
+      this.send(this.completions[0]);
+      this.nextCompletion=now+completionRetryMs;
+    }
+    if (serverNow >= end) return;
     if (now >= this.nextSend) {
       const socket = this.socket;
       if (socket?.readyState === WebSocket.OPEN && socket.bufferedAmount < 2048) {
@@ -483,7 +503,6 @@ export class Multiplayer {
       this.nextSend = this.nextSend < now - sendPeriod ? now + sendPeriod : this.nextSend + sendPeriod;
     }
     if (serverNow >= session.starts && now >= this.nextTiming) {
-      if (this.completions[0]) this.send(this.completions[0]);
       this.send({type:'timing',session:session.id,progress:timing()});
       this.nextTiming = now + 1000;
     }
@@ -576,7 +595,7 @@ export class Multiplayer {
     text(byId('online-clock'),now < session.starts ? 'Starts in ' + Math.max(1,Math.ceil((session.starts - now)/1000)) :
       session.ends === null ? 'On track' : now >= session.ends ? 'Session complete' :
         Math.floor(Math.ceil((session.ends-now)/1000)/60) + ':' + String(Math.ceil((session.ends-now)/1000)%60).padStart(2,'0') + ' remaining');
-    byId('online-end').hidden = !this.isHost || this.mode !== 'drive';
+    byId('online-end').hidden = !this.isHost;
     byId<HTMLButtonElement>('online-return').disabled = !this.online;
     const other = session.results.find(result => result.slot !== this.seat);
     const own = session.results.find(result => result.slot === this.seat);

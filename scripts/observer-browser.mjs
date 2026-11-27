@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { launchTestBrowser } from './test-browser.mjs';
-import { trackIdentities } from '../multiplayer-poc/src/tracks.ts';
+import { trackIdentities } from '../shared/tracks.ts';
 
 const base = process.argv[2] ?? 'http://127.0.0.1:4181/';
 const output = process.argv[3] ?? 'test-evidence/observer';
@@ -90,8 +90,8 @@ try {
   await page.keyboard.press('F8');
   await waitObserver(page);
   const entered = await read(page);
-  assert.ok(gap(entered.eye, baseline.eye) < 1e-6);
-  assert.ok(gap(entered.orientation, baseline.orientation) < 1e-6);
+  assert.deepEqual(entered.eye, baseline.eye);
+  assert.deepEqual(entered.orientation, baseline.orientation);
   assert.deepEqual(entered.car, baseline.car);
   assert.deepEqual(entered.timing, baseline.timing);
 

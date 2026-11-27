@@ -1,6 +1,6 @@
 import {Multiplayer} from './multiplayer.ts';
-import {lightFlags, type Progress, type Seat, type Session, type VehicleSample} from '../multiplayer-poc/src/game.ts';
-import {challengeName,defaultTrack,isTrackId,trackIdentities,type TrackId} from '../multiplayer-poc/src/tracks.ts';
+import {lightFlags, type Progress, type Seat, type Session, type VehicleSample} from '../shared/game.ts';
+import {challengeName,defaultTrack,isTrackId,trackIdentities,type TrackId} from '../shared/tracks.ts';
 import {ChaseCamera,type ChasePreset} from './chase-camera.ts';
 import {ObserverCamera,inspectObserverRoad} from './observer-camera.ts';
 import {StageTiming} from './stage-timing.ts';
@@ -11,6 +11,7 @@ import {LapTiming,lapTime,sectorDelta,sectorTime,type SectorRating} from './lap-
 import {RoadWear} from './road-wear.ts';
 import {TireMarks} from './tire-marks.ts';
 import {GravelDust} from './gravel-dust.ts';
+import {mirrorExcludedLayer} from './mirrors.ts';
 import './style.css';
 import {EngineAudio} from './engine-audio.ts';
 import * as T from 'three';
@@ -229,7 +230,7 @@ async function start() {
   let stageLaunchOnGo=false;
   const physicsSamples:number[]=[];
   const showroom=new Showroom(scene.environment);
-  function driveStep(input:DriverInput,timed=true){
+  function driveStep(input:DriverInput,timed=true,completedAt?:number){
     if(timed&&laps instanceof StageTiming&&(stageLaunchOnGo||(car.running&&input.throttle>0))){
       laps.launch();stageLaunchOnGo=false;
     }
@@ -239,20 +240,20 @@ async function start() {
     visual.popups.step(stepTime);marks.update(car);
     dust.stepLocal(currentTrack,car,input,stepTime);
     if(!onlineRun)gantry.signal.step(stepTime);
-    if(timed)timeLap(car.current.position,car.direction,car.signedSpeed,stepTime);
+    if(timed)timeLap(car.current.position,car.direction,car.signedSpeed,stepTime,completedAt);
     if(timed&&recovery&&laps instanceof StageTiming&&!document.hidden&&(!onlineRun||(!paused&&!overlayOpen()))&&
       recovery.step(car,input,laps.passedGates,stepTime))return applyRecovery();
     return false;
   }
-  function timeLap(position:T.Vector3,heading:T.Vector3,speed:number,dt:number){
+  function timeLap(position:T.Vector3,heading:T.Vector3,speed:number,dt:number,completedAt?:number){
     const count=laps.count;
     laps.step(position,heading,speed,dt);
     if(laps.count===count)return;
     if(!onlineRun)saveRecords(currentTrack,currentVehicle,laps);
-    else if(laps.lastLapSectors&&multiplayer.connected){
+    else if(laps.lastLapSectors){
       const [a,b,c]=laps.lastLapSectors;
       const first=Math.round(a*1000), second=Math.round((a+b)*1000), total=Math.round((a+b+c)*1000);
-      multiplayer.submitAttempt(++submittedAttempts,[first,second-first,total-second]);
+      if(multiplayer.submitAttempt(submittedAttempts+1,[first,second-first,total-second],completedAt))submittedAttempts++;
     }
   }
   const q=(n:number,precision=1000)=>Math.round(n*precision)/precision;
@@ -265,10 +266,10 @@ async function start() {
     return {
       position:[q(position.x),q(position.y),q(position.z)],
       orientation:[q(rotation.x,10000),q(rotation.y,10000),q(rotation.z,10000),q(rotation.w,10000)],
-      velocity:[q(car.velocity.x),q(car.velocity.y),q(car.velocity.z)],
-      steering:[q(wheels[0].steer),q(wheels[1].steer)],
-      wheels:wheels.map(w=>q(w.spin)) as [number,number,number,number],
-      suspension:wheels.map(w=>q(w.length)) as [number,number,number,number],
+      velocity:[q(car.velocity.x,100),q(car.velocity.y,100),q(car.velocity.z,100)],
+      steering:[q(wheels[0].steer,100),q(wheels[1].steer,100)],
+      wheels:wheels.map(w=>q(w.spin,100)) as [number,number,number,number],
+      suspension:wheels.map(w=>q(w.length,100)) as [number,number,number,number],
       flags,reset:poseReset,progress:q(laps.progress,10000),
       ...(currentTrack.dust&&dust.rates.some(rate=>rate>0)?{dust:dust.rates}:{}),
     };
@@ -290,6 +291,7 @@ async function start() {
   canvas.setAttribute('aria-label', 'Interactive 3D driving view');
   byId('scene').append(canvas);
   const camera = new T.PerspectiveCamera(58,1,.032,currentTrack.environment.viewDistance);
+  camera.layers.enable(mirrorExcludedLayer);
   let orbitYaw=0,orbitPitch=.19,orbitDistance=5.35;
   let view: View = 'chase';
   let { quality, sensitivity } = loadSettings();
@@ -1029,21 +1031,25 @@ ${car.spec.awd?car.tireTelemetry.map((w,i)=>['FL','FR','RL','RR'][i]+' '+w.surfa
       observer.step(Math.min(elapsed, .25));
       updateObserverReadout(now);
     }
-    // Catch up a short rendering stall on the fixed-step simulation clock.
-    // A longer gap invalidates timing and discards the missed simulation ticks.
-    const maxOnlineGap=.35;
+    const maxOnlineGap=.9;
+    const serverNow=onlineRun?multiplayer.serverNow():0;
+    const holding={...noInput,handbrake:true};
     if(onlineRun){
-      if(elapsed>maxOnlineGap)laps.invalidate('Simulation interrupted');
-      gantry.signal.synchronize(onlineRun.starts-multiplayer.serverNow());
+      if(serverNow>=onlineRun.starts && serverNow-elapsed*1000<(onlineRun.ends??Infinity)){
+        if(elapsed>maxOnlineGap)laps.invalidate('Simulation interrupted');
+        else if(multiplayer.timingConnectionExpired)laps.invalidate('Connection interrupted');
+      }
+      gantry.signal.synchronize(onlineRun.starts-serverNow);
     }
     if (active) {
-      const held = onlineRun && (multiplayer.prestart || multiplayer.finished);
-      const timed = !onlineRun || (!held && !document.hidden && multiplayer.connected);
-      const input = held || (onlineRun&&!acceptsInput) ? {...noInput,handbrake:true} : driverInput();
+      const input=onlineRun&&!acceptsInput?holding:driverInput();
       accumulator += onlineRun&&elapsed<=maxOnlineGap ? elapsed : dt;
       while (accumulator >= stepTime) {
         accumulator -= stepTime;
-        if(driveStep(input,timed)) {
+        const completedAt=serverNow-accumulator*1000;
+        const held=onlineRun&&(completedAt<onlineRun.starts||completedAt>(onlineRun.ends??Infinity));
+        const timed=!onlineRun||(!held&&!document.hidden&&!multiplayer.timingConnectionExpired);
+        if(driveStep(held?holding:input,timed,completedAt)) {
           accumulator=0;
           break;
         }
@@ -1063,7 +1069,7 @@ ${car.spec.awd?car.tireTelemetry.map((w,i)=>['FL','FR','RL','RR'][i]+' '+w.surfa
       groundContact.update(visual.group,alpha);
       cameraPose(dt);
       dust.flush(!observerView&&(view==='cockpit'||view==='hood'));
-      if(!observerView&&view==='cockpit')visual.mirrors.update(renderer,scene,visual.group,now);
+      if(!observerView&&view==='cockpit')visual.mirrors.update(renderer,scene,visual.group,now,currentTrack.kind==='stage');
       renderer.shadowMap.autoUpdate=(!observerView&&view==='cockpit'&&!car.spec.awd)||now>=shadowRefresh;
       if(renderer.shadowMap.autoUpdate)shadowRefresh=now+(quality==='high'?0:1000/(car.spec.awd?20:30));
       renderer.render(scene, camera);
@@ -1352,6 +1358,11 @@ ${car.spec.awd?car.tireTelemetry.map((w,i)=>['FL','FR','RL','RR'][i]+' '+w.surfa
     inGarage=false;selecting=false;garageError.hidden=true;
     if(car.running||car.ignition==='START')car.setIgnition();
     scene.add(visual.group);marks.disconnect();laps.cancel();
+    if(currentTrack.kind==='stage'){
+      updateVegetation(car.current.position);
+      dust.warm(renderer,scene,camera);
+      visual.mirrors.warm(renderer,scene,visual.group);
+    }
     clock=performance.now();setView('chase');setPaused(false);snapView=true;
     updateGarage();
   }
@@ -1523,7 +1534,11 @@ ${car.spec.awd?car.tireTelemetry.map((w,i)=>['FL','FR','RL','RR'][i]+' '+w.surfa
       sinceUI=1;
       byId('play-online').focus({preventScroll:true});
     },
-    interrupted:reason=>{if(onlineRun){keys.clear();stageLaunchOnGo=false;laps.invalidate(reason);}},
+    interrupted:expired=>{
+      if(!onlineRun)return;
+      keys.clear();
+      if(expired)laps.invalidate('Connection interrupted');
+    },
     unlockAudio:()=>audio.unlock(),
   });
   if (diagnostic) {
@@ -1568,7 +1583,7 @@ ${car.spec.awd?car.tireTelemetry.map((w,i)=>['FL','FR','RL','RR'][i]+' '+w.surfa
         carId:currentVehicle,inGarage,frontTorqueShare:car.frontTorqueShare,assist:car.assistMode,
         liveRigidBodies:world.bodies.len(),
         buffer: renderer.getDrawingBufferSize(new T.Vector2()).toArray(),
-        draws: renderer.info.render.calls, triangles: renderer.info.render.triangles,
+        draws: renderer.info.render.calls, mirrorDraws:view==='cockpit'?visual.mirrors.drawCalls:0, triangles: renderer.info.render.triangles,
         fpsSamples:samples.slice(),physicsSamples:physicsSamples.slice(),trackLoadMs,
         renderMemory:{...renderer.info.memory}, trackId:currentTrack.id,trackRevision:currentTrack.revision,
         colliderCount:world.colliders.len(),courseRoots:scene.children.filter(object=>Object.values(tracks).some(track=>track.name===object.name)).length,

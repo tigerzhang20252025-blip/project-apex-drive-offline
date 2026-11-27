@@ -112,7 +112,7 @@ export class StageTiming extends AttemptTiming {
       this.peak=Math.max(this.peak,station);
       if(jump)this.invalidate(movedTooFar?'Position jump':'Route shortcut');
       else this.checkVerge(excess,height,advance,dt);
-      if(this.peak-station>3.5)this.invalidate('Wrong direction');
+      if(this.peak-station>11)this.invalidate('Wrong direction');
     }
     const gate=gates[this.nextGate];
     if(gate&&this.initialized&&!jump){

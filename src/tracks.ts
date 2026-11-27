@@ -1,7 +1,7 @@
 import { Vector3 } from 'three';
 import {
   defaultTrack, trackIdentities, type TrackId,
-} from '../multiplayer-poc/src/tracks.ts';
+} from '../shared/tracks.ts';
 import {
   checkpointGates, SECTOR_LAYOUT_ID, sectorBoundaryIndices,
 } from './lap-timing.ts';
@@ -85,7 +85,7 @@ export const tracks: Record<TrackId, TrackDefinition> = {
   'pineglass-run-v2': {
     ...trackIdentities['pineglass-run-v2'],
     length:mountainAlignment.length,startDistance:0,finishDistance:mountainAlignment.finish,
-    width:[8.6,11.2],elevation:[239,470],surfaceName:'Gravel',cornerCount:27,
+    width:[8.6,11.2],elevation:[239,470],surfaceName:'Gravel',cornerCount:mountainAlignment.bends.length,
     description:'Quarry bends, a long mountain viaduct and an uphill hairpin.',
     timingLayout:'pineglass-v2-phase1',dust:mountainDust,timingShoulderWidth:mountainShoulderWidth,grid:gravelGrid(mountainAlignment.sampleAt),
     gates:mountainAlignment.gates,sectors:mountainSectors,minimap:mountainAlignment.stations,

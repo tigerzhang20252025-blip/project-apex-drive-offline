@@ -1,49 +1,8 @@
-# Project Apex Drive
+# Project Apex Drive Online
 
-An open-source 3D racing and driving simulator built with Three.js, TypeScript and Rapier. Drive a Ferrari F40 or the fictional Nissan GT-R R35 Rally Edition on Alpine Proving Ground or Pineglass Run 2.0.
+An open-source 3D racing and driving simulator built with Three.js, TypeScript and Rapier. Drive a Ferrari F40 or the fictional Nissan GT-R R35 Rally Edition on Alpine Proving Ground or Pineglass Run 2.0. Both courses are available in single player and two-player multiplayer.
 
-**[Play the live demo](https://project-apex-drive-955.netlify.app/)** · [Contribute](CONTRIBUTING.md) · [Asset credits](THIRD_PARTY_NOTICES.md)
-
-## Offline archive on Apple silicon macOS
-
-Open **Launch Apex Drive.command** to start the preserved build in your default WebGL 2 browser. The terminal prints the local address, normally `http://127.0.0.1:4194/`. Leave the terminal running while you play and press **Ctrl+C** there to stop the game server.
-
-Both courses and vehicles are available in **Single Player**. The archive contains the two car models, environment assets, engine audio worklets, both npm dependency trees, the lockfiles, a checksum-verified Node.js 26.13.1 distribution, and the compiled game. The game uses system fonts, procedural terrain, local Web Audio, and browser storage for settings and records. The normal solo launch starts a loopback web server. The game uses a compatible browser already installed on the Mac.
-
-### Rebuild offline
-
-From this repository folder, run the following command. The launcher uses the bundled Node.js and installed dependencies.
-
-```sh
-"./Launch Apex Drive.command" --build
-```
-
-Add `--no-open` to print the address and keep the browser launch manual. Keep the entire folder when moving the archive. Git contains the complete source and history through the archive snapshot. The bundled runtime, dependencies, compiled files, and licensed car GLBs are stored in the same folder outside Git.
-
-### LAN multiplayer
-
-```sh
-"./Launch Apex Drive.command" --lan
-```
-
-The launcher runs the bundled relay locally and prints a **Network** address for your Wi-Fi or Ethernet adapter, normally on port 4195. Both players open that address on the same private network, then select **Multiplayer** and use the room code. The local relay uses the CPU and storage of this Mac. Room state lasts for the lifetime of the local relay process. Plain HTTP on a LAN address supports driving and timing. Full engine audio and clipboard access on a remote browser require a secure origin in browsers that restrict AudioWorklet and the Clipboard API.
-
-Internet multiplayer uses a separately deployed relay and matching game build. The offline launcher serves the local archive.
-
-### Verify offline
-
-The macOS profile in `scripts/loopback-only.sb` blocks external outbound connections while allowing connections to this Mac. Use it to start a build without opening a browser and to run the headless smoke test in another terminal.
-
-```sh
-/usr/bin/sandbox-exec -f scripts/loopback-only.sb "./Launch Apex Drive.command" --build --no-open
-/usr/bin/sandbox-exec -f scripts/loopback-only.sb ./.offline/node/bin/node scripts/production-smoke.mjs http://127.0.0.1:4194/ test-evidence/offline/pineglass-r35 r35 pineglass-run-v2
-```
-
-For the two-client LAN check, start the launcher with `--lan --no-open` under the same profile. Run the preserved smoke script with the **Network** address printed by the launcher.
-
-```sh
-/usr/bin/sandbox-exec -f scripts/loopback-only.sb ./.offline/node/bin/node scripts/offline-lan-smoke.mjs http://LAN_ADDRESS:4195/
-```
+[Multiplayer setup](docs/MULTIPLAYER.md) · [Pineglass Run 2.0](docs/PINEGLASS_RUN.md) · [Asset credits](THIRD_PARTY_NOTICES.md)
 
 ## Screenshots
 
@@ -65,8 +24,8 @@ For the two-client LAN check, start the launcher with `--lan --no-open` under th
 Install [Node.js 26](https://nodejs.org/) and Git. The browser needs WebGL 2. Run these commands in a terminal.
 
 ```sh
-git clone https://github.com/jinyuze2028-source/project-apex-drive.git
-cd project-apex-drive
+git clone https://github.com/tigerzhang20252025-blip/project-apex-drive-online.git
+cd project-apex-drive-online
 npm ci
 npm run assets:fetch
 npm run dev
@@ -81,6 +40,18 @@ npm run preview -- --port 4194
 ```
 
 To run a headless end-to-end check with the preview running, use `node scripts/production-smoke.mjs http://127.0.0.1:4194/ test-evidence/production r35`. Replace `r35` with `f40` for the F40. On macOS the tests detect Google Chrome. Elsewhere run `npx playwright-core install chromium`, or set `CHROME_PATH` to a local Chrome binary.
+
+## Start a local multiplayer room
+
+Keep the game development server running. In a second terminal, start the relay.
+
+```sh
+cd multiplayer-poc
+npm ci
+npm run dev
+```
+
+Open the game in two browser sessions, choose **Multiplayer**, and share the room code. The host selects Alpine or Pineglass and chooses Free Drive or the timed challenge. Internet play uses a separately hosted relay with a matching game revision. See [multiplayer setup](docs/MULTIPLAYER.md) for the hosted option.
 
 ## Default controls
 
@@ -113,7 +84,7 @@ Three.js renders through WebGL. TypeScript implements the game, Rapier 3D suppli
 
 ## Roadmap
 
-Proposed work includes additional vehicles and rally circuits, AI opponents, weather and time of day, more detailed tire physics and browser performance improvements. These are planning items.
+Proposed work includes additional vehicles and rally circuits, AI opponents, online multiplayer, weather and time of day, more detailed tire physics and browser performance improvements. These are planning items.
 
 ## Contributing and license
 

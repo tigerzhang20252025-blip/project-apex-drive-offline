@@ -242,9 +242,11 @@ dialog::backdrop{background:#07090dc9}
 .online-actions{display:flex;flex-wrap:wrap;gap:6px}
 .online-actions button{flex:1;padding-inline:8px;white-space:nowrap;justify-content:center}
 .online-status{margin:10px 0 0;color:#c5cfd8;min-height:1.3em}
-#online-hud{position:absolute;top:73px;right:17px;z-index:2;width:min(285px,36%);padding:10px 12px;color:#e2e9ef;background:#12171de8;border:1px solid #69737b66;border-radius:7px;font:11px/1.5 system-ui;font-variant-numeric:tabular-nums}
+.stage-session-panels{position:absolute;z-index:2;top:57px;right:17px;bottom:145px;width:min(285px,42%);display:flex;flex-direction:column;align-items:stretch;gap:8px;overflow:auto;pointer-events:none}
+.stage-session-panels > *{pointer-events:auto}
+#online-hud{padding:10px 12px;color:#e2e9ef;background:#12171de8;border:1px solid #69737b66;border-radius:7px;font:11px/1.5 system-ui;font-variant-numeric:tabular-nums}
 #online-hud[hidden],#online-finish[hidden]{display:none}
-.stage[data-view="cockpit"] #online-hud{top:auto;bottom:28px}
+.stage[data-view="cockpit"] .stage-session-panels{bottom:28px}
 .online-hud-heading,.online-hud-actions{display:flex;justify-content:space-between;gap:6px;align-items:center}
 .online-hud-heading b{color:#ffb78e;text-transform:uppercase;letter-spacing:.07em}
 .online-hud-heading small{color:var(--muted);white-space:nowrap}
@@ -260,7 +262,8 @@ dialog::backdrop{background:#07090dc9}
 .online-result-row small{color:#becad6}
 .online-results button{margin-top:9px}
 @media(max-width:700px){
-  #online-hud{right:8px;top:55px;width:calc(100% - 220px);padding:5px 7px}
+  .stage-session-panels{top:49px;right:8px;width:min(225px,44%);bottom:132px}
+  #online-hud{padding:5px 7px}
   .online-hud-heading{flex-wrap:wrap}
   #online-clock{font-size:14px}
   .garage-mode{margin-bottom:10px}
@@ -297,7 +300,7 @@ dialog::backdrop{background:#07090dc9}
 }
 
 .shell[data-observer] :is(.header-actions,.footer),
-.stage[data-observer] > :is(.stage-toolbar,#lap-panel,#stage-result,#minimap,#telemetry,.car-status,#pause-layer,#debug-panel,#control-notification,#stage-recovery){
+.stage[data-observer] > :is(.stage-toolbar,#lap-panel,#stage-result,#minimap,#telemetry,.car-status,#pause-layer,#debug-panel,#control-notification,.stage-session-panels){
   visibility:hidden;pointer-events:none
 }
 .stage[data-observer] #scene canvas{cursor:crosshair}
@@ -316,8 +319,7 @@ dialog::backdrop{background:#07090dc9}
 #observer-readout dd{margin:0;font:12px/1.5 ui-monospace,monospace}
 #observer-hud :is(#observer-attempt,#observer-warning){color:#ffd39b}
 
-#stage-recovery{position:absolute;z-index:3;right:17px;top:57px;display:grid;justify-items:end;gap:6px;max-width:calc(100% - 34px)}
+#stage-recovery{display:grid;justify-items:end;gap:6px}
 #recover-vehicle{padding:5px 9px;background:#17212aed;font-size:11px}
 #recover-vehicle:disabled{opacity:.58}
 #recovery-message{padding:7px 10px;background:#1f251ff2;border:1px solid #b88c57;border-radius:6px;color:#ffddaa;font-size:12px}
-@media(max-width:700px){#stage-recovery{top:49px;right:8px}}

@@ -7,7 +7,7 @@ import {createMountainGround} from '../src/pineglass-greybox.ts';
 import {addPineglassColliders,pineglassFriction} from '../src/pineglass-ground.ts';
 import {tracks} from '../src/tracks.ts';
 import {StageTiming} from '../src/stage-timing.ts';
-import {trackIdentities} from '../multiplayer-poc/src/tracks.ts';
+import {trackIdentities} from '../shared/tracks.ts';
 
 test('Pineglass 2.0 shares its multiplayer identity and spawns behind ordered stage gates',()=>{
   const track=tracks['pineglass-run-v2'];
@@ -15,6 +15,8 @@ test('Pineglass 2.0 shares its multiplayer identity and spawns behind ordered st
   assert.deepEqual({id,revision,name,kind},trackIdentities[id]);
   assert.ok(Math.abs(track.grid[0].position.distanceTo(track.grid[1].position)-3.7)<1e-8);
   assert.ok(track.length>=6300&&track.length<=6800);
+  assert.equal(track.cornerCount,route.bends.length);
+  assert.equal(track.cornerCount,28);
   assert.equal(mountainRegions.length,7);
   assert.ok(route.sampleAt(3360).halfWidth>4.5&&route.sampleAt(3360).right.y<-.01);
   assert.ok(route.sampleAt(5760).halfWidth>4.7&&route.sampleAt(5760).right.y<-.03);

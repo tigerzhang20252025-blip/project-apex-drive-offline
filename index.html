@@ -40,10 +40,6 @@
           <p id="observer-warning" hidden></p>
         </section>
       </aside>
-      <aside id="stage-recovery" aria-label="Vehicle recovery" hidden>
-        <button class="quiet" id="recover-vehicle" type="button" title="Recover vehicle (Backspace)">Recover <kbd>⌫</kbd></button>
-        <span id="recovery-message" role="status" hidden></span>
-      </aside>
       <div class="stage-toolbar">
         <div class="course-label"><span class="course-dot"></span><div><strong id="sector">Main straight</strong><small id="distance">0.00 KM DRIVEN</small></div></div>
         <div class="view-group" aria-label="Camera">
@@ -74,12 +70,18 @@
         <div><strong id="stage-result-title"></strong><p id="stage-result-splits"></p></div>
         <button class="start" id="stage-restart" type="button">Restart stage <kbd>R</kbd></button>
       </aside>
-      <aside id="online-hud" aria-label="Multiplayer session" hidden>
-        <div class="online-hud-heading"><b id="online-mode-label"></b><small id="online-connection"></small></div>
-        <div id="online-clock" aria-live="polite"></div>
-        <div id="online-opponent"></div><div id="online-track-message" role="status" hidden></div>
-        <div class="online-hud-actions"><button class="text-btn" id="online-end" type="button">End session</button><button class="text-btn" id="online-track-leave" type="button">Leave Room</button></div>
-      </aside>
+      <div class="stage-session-panels">
+        <aside id="stage-recovery" aria-label="Vehicle recovery" hidden>
+          <button class="quiet" id="recover-vehicle" type="button" title="Recover vehicle (Backspace)">Recover <kbd>⌫</kbd></button>
+          <span id="recovery-message" role="status" hidden></span>
+        </aside>
+        <aside id="online-hud" aria-label="Multiplayer session" hidden>
+          <div class="online-hud-heading"><b id="online-mode-label"></b><small id="online-connection"></small></div>
+          <div id="online-clock" aria-live="polite"></div>
+          <div id="online-opponent"></div><div id="online-track-message" role="status" hidden></div>
+          <div class="online-hud-actions"><button class="text-btn" id="online-end" type="button">End session</button><button class="text-btn" id="online-track-leave" type="button">Leave Room</button></div>
+        </aside>
+      </div>
       <section id="online-finish" class="pause-layer" aria-label="Challenge results" hidden>
         <div class="pause-card online-results">
           <div class="status-line" id="online-results-mode">BEST LAP CHALLENGE</div><h1 id="online-results-heading" tabindex="-1">Session results</h1>
