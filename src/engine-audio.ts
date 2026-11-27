@@ -47,7 +47,7 @@ export class EngineAudio {
       const data=noise.getChannelData(0);
       let seed=3791;
       for(let i=0;i<data.length;i++){seed=(Math.imul(seed,1664525)+1013904223)>>>0;data[i]=seed/2147483648-1;}
-      void ctx.audioWorklet.addModule(asset(this.profile+'-drive-processor.js')).then(()=>{
+      void ctx.audioWorklet?.addModule(asset(this.profile+'-drive-processor.js')).then(()=>{
         if(this.ctx!==ctx)return;
         const node=this.engine=new AudioWorkletNode(ctx,'apex-'+this.profile+'-drive',{numberOfInputs:0,numberOfOutputs:3,outputChannelCount:[1,1,1]});
         this.exhaustFilter=ctx.createBiquadFilter();this.exhaustFilter.type='lowpass';this.exhaustFilter.Q.value=.55;
@@ -96,6 +96,12 @@ export class EngineAudio {
     this.gear=gear;
     this.burst(1680,.095,(interior?.20:.11)*proximity,1.35);
     this.sweep(this.profile==='r35'?760:570,this.profile==='r35'?280:210,.067,.084*proximity,'triangle');
+  }
+
+  synchroGrind(interior:boolean){
+    if(this.volume===0)return;
+    this.burst(2450,.11,interior?.24:.12,3.4);
+    this.sweep(410,295,.095,interior?.095:.045,'sawtooth');
   }
 
   update(car:Vehicle,camera:T.Camera,interior:boolean,active:boolean){

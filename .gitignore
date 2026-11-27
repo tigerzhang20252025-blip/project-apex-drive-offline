@@ -9,3 +9,5 @@ test-evidence/
 verification/
 /public/assets/f40-road.glb
 /public/assets/r35-rally.glb
+
+/.offline/

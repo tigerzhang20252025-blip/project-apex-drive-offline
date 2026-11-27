@@ -1,8 +1,9 @@
+import { defaultTrack, type TrackId } from './tracks.ts';
 import { DurableObject } from 'cloudflare:workers';
 import { ackFrom, isSequence, jsonObject, maxFrameSize, poseFrom, protocol } from './protocol.ts';
 import { finishGraceMs, isCar, livePoseFrom, playerName } from './game.ts';
 import type { DriverProfile, Seat } from './game.ts';
-import { losePlayer, updateGame, viewGame } from './game-room.ts';
+import { losePlayer, restoreGameCourse, updateGame, viewGame } from './game-room.ts';
 import type { GameState } from './game-room.ts';
 import type { Ack, Grant, ServerMessage } from './protocol.ts';
 
@@ -32,13 +33,19 @@ function matchesSecret(candidate: string, secret: string | null) {
 }
 
 export class Room extends DurableObject<Cloudflare.Env> {
-  private state = this.ctx.storage.kv.get<State>('room');
+  private state = this.loadState();
   private flows = new Map<WebSocket, Flow>();
 
-  async initialize(code: string, expires: number, profile?: Partial<DriverProfile>, gameTest?: boolean): Promise<Grant> {
+  private loadState() {
+    const state = this.ctx.storage.kv.get<State>('room');
+    if (state?.game && restoreGameCourse(state.game, state.members)) this.ctx.storage.kv.put('room', state);
+    return state;
+  }
+
+  async initialize(code: string, expires: number, profile?: Partial<DriverProfile>, gameTest?: boolean, track:TrackId=defaultTrack): Promise<Grant> {
     if (this.state || expires <= Date.now()) throw new Error('Room unavailable');
     this.state = { code, expires, members: [], gameTest,
-      game: profile ? { host: 1, mode: 'drive', session: null } : undefined };
+      game: profile ? { host: 1, mode: 'drive', session: null, track } : undefined };
     return this.addMember(1, Date.now(), profile);
   }
 
@@ -161,7 +168,7 @@ export class Room extends DurableObject<Cloudflare.Env> {
         for (const peer of this.openSockets()) if (peer !== socket) this.send(peer, change.notice);
       }
       if (change.persist) {
-        if (message.type !== 'lap') room.game.lobbyChanges = (room.game.lobbyChanges ?? 0) + 1;
+        if (message.type !== 'lap' && message.type !== 'stage') room.game.lobbyChanges = (room.game.lobbyChanges ?? 0) + 1;
         this.save();
         this.announce();
       }
