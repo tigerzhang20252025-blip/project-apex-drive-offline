@@ -45,38 +45,6 @@ async function drive(page, track) {
   await page.locator('#stage[data-track=' + track + ']').waitFor({timeout: 50_000});
   await page.locator('#garage-drive').click();
 }
-async function multiplayerGuard(page) {
-  const track = trackIdentities['pineglass-run-v2'];
-  const starts = Date.now();
-  await page.route('**/api/create', route => route.fulfill({
-    headers: {'Access-Control-Allow-Origin': '*'},
-    json: {code: 'TESTONLY', roomId: 'observer-test', resume: 'local-only',
-      ticket: 'local-only', expires: starts + 120_000},
-  }));
-  await page.routeWebSocket('**/socket/observer-test', socket => {
-    socket.onMessage(raw => {
-      const message = JSON.parse(raw);
-      if (message.type === 'ping') socket.send(JSON.stringify({type: 'pong', n: message.n, time: Date.now()}));
-    });
-    socket.send(JSON.stringify({type: 'welcome', slot: 1}));
-    socket.send(JSON.stringify({
-      type: 'game', host: 1, mode: 'drive', track,
-      players: [{slot: 1, name: 'Local driver', vehicle: 'r35', ready: true, connected: true}],
-      session: {id: 'observer-test', track, starts, ends: null, results: []},
-    }));
-  });
-  await page.locator('[data-course=pineglass-run-v2]').click();
-  await page.locator('#stage[data-track=pineglass-run-v2]').waitFor({timeout:50_000});
-  await page.locator('#play-online').click();
-  await page.locator('#online-create').click();
-  await page.locator('#online-hud').waitFor();
-  await page.keyboard.press('F8');
-  assert.equal(await page.locator('#stage').getAttribute('data-observer'), null);
-  assert.match(await page.locator('#control-notification').textContent(), /single player/);
-  await hold(page, 'w', () => apexDiagnostics.inspect.car.speed > 2);
-  report.activeMultiplayerGuard = 'mocked local relay, normal live-session client path';
-}
-
 try {
   const page = await browser.newPage({viewport: {width: 1280, height: 800}, deviceScaleFactor: 1});
   page.on('pageerror', error => report.errors.push(error.message));
@@ -221,7 +189,6 @@ try {
   assert.equal(await page.locator('#timer-best-label').textContent(), 'Best lap');
   report.alpine = true;
   await page.locator('#open-garage').click();
-  await multiplayerGuard(page);
   assert.deepEqual(report.errors, []);
 } finally {
   try {

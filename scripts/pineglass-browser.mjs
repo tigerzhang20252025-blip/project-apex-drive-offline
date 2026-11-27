@@ -222,7 +222,7 @@ try{
     }
   }else{
     await select(page,pine);
-    assert.ok(await page.locator('#play-online').isEnabled());
+    assert.equal(await page.locator('#play-online').count(),0);
     assert.ok(await page.evaluate(()=>{
       const drive=document.querySelector('#garage-drive').getBoundingClientRect();
       return drive.bottom<=document.querySelector('.garage-panel').getBoundingClientRect().bottom;
@@ -251,7 +251,7 @@ try{
     await garage(page);
     await select(page,alpine);
     await drive(page);
-    assert.ok(await page.locator('#play-online').isEnabled());
+    assert.equal(await page.locator('#play-online').count(),0);
     assert.match(await page.locator('#minimap').getAttribute('aria-label'),/^Alpine Proving Ground/);
     assert.equal(await page.locator('#timer-best-label').textContent(),'Best lap');
     assert.equal(await page.evaluate(()=>apexDiagnostics.inspect.laps.count),0);
