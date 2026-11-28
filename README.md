@@ -6,7 +6,7 @@ An open-source 3D racing and driving simulator built with Three.js, TypeScript a
 
 ## Download and play
 
-1. Open [GitHub Releases](https://github.com/tigerzhang20252025-blip/project-apex-drive-offline/releases) and download **Project-Apex-Drive-Offline-v0.2.0-macOS-arm64.zip** under **Assets**. GitHub's **Source code** archives contain the development files.
+1. Download **Project-Apex-Drive-Offline-v0.2.1-macOS-arm64.zip** under **Assets** in the [v0.2.1 release](https://github.com/tigerzhang20252025-blip/project-apex-drive-offline/releases/tag/v0.2.1). GitHub's **Source code** archives contain the development files.
 2. Double-click the ZIP to extract it. Open the extracted folder and double-click **Launch Apex Drive.command**.
 3. Keep the Terminal window open while you play. If the game opens in a different browser, open [http://127.0.0.1:4194/](http://127.0.0.1:4194/) in Chrome. Choose a car and course in the garage, click **Drive**, then **Start engine**. Press **W** to accelerate, **A/D** to steer and **S** to brake. Press **Ctrl+C** in Terminal when finished.
 
@@ -69,6 +69,8 @@ To run a headless end-to-end check with the preview running, use `node scripts/p
 | Z, X, H, K | Left signal, right signal, hazards, parking brake (F40) |
 
 Right-drag to look around the cockpit. Open **Help → Controls** to see current bindings and **Settings → Keyboard bindings** to change them.
+
+In the F40, click the **AUTO/MAN** rocker on the dashboard or press **T** while stopped. In the GT-R, press **G** in cockpit view to look at the console, hold **S** or **↓**, and click **ENGINE START/STOP**. The HUD **Start engine** button and **I** start the GT-R without the brake.
 
 ## Stack and layout
 
