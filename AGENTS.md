@@ -13,7 +13,8 @@
 - Keep changes focused. Check both vehicles when editing shared systems. Verify driving behavior and rendering with real measurements.
 - Run `npm run assets:fetch`, `npm run build` and `npm test` before requesting review.
 - Track third-party licenses and keep vehicle GLBs, login data and local evidence outside Git.
-- Antigravity is the sole active coding agent for Project Apex Drive.
-- Open `project-apex-drive-offline` itself as the Antigravity workspace for offline work. Read [Repository Strategy](docs/REPOSITORY_STRATEGY.md) before changing Git or packaging.
+- Antigravity is the primary coding agent. Codex is an additional agent. Both agents take turns working directly in the shared project checkouts.
+- Open `project-apex-drive-offline` itself as the shared workspace for offline work. Read [Repository Strategy](docs/REPOSITORY_STRATEGY.md) before changing Git or packaging.
+- Work directly in this checkout. External development worktrees, separate agent copies and temporary development directories are prohibited. Report access restrictions and keep essential files and Git metadata within this workspace.
 - Keep the offline launcher, Node runtime, dependencies, models, and game assets available within this checkout. Preserve attribution and keep the bundled runtime, model files, test evidence, and credentials outside Git.
 - Check the repository path, branch, Git status, and remotes before editing. Preserve existing work and use topic branches for changes. Git pushes, pull requests, and deployments require explicit owner approval.

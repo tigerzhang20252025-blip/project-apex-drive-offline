@@ -1,6 +1,6 @@
 # Offline repository strategy
 
-Antigravity is the sole active coding agent for Project Apex Drive. Open this `project-apex-drive-offline` folder as its workspace. This checkout is the independent single-player distribution. Its `origin` is `https://github.com/tigerzhang20252025-blip/project-apex-drive-offline.git`.
+Antigravity is the primary coding agent and Codex is an additional agent. They develop sequentially in the same project folders. Open this `project-apex-drive-offline` folder directly as the shared offline workspace. This checkout is the independent single-player distribution. Its `origin` is `https://github.com/tigerzhang20252025-blip/project-apex-drive-offline.git`.
 
 ## Develop and launch locally
 
@@ -20,6 +20,6 @@ A fresh clone needs an initial dependency and asset download. Follow the [offlin
 
 ## Repository roles
 
-Online development and public releases use `project-apex-drive-online`. Transfer selected single-player improvements only after checking compatibility and verifying an offline launch. The online repository's `collab` remote points to the existing GitHub fork for explicitly authorized upstream contributions. The archived checkouts are recovery copies. Everyday development in this repository uses its own Git metadata and local resources.
+Online development and public releases use `project-apex-drive-online`. Transfer selected single-player improvements only after checking compatibility and verifying an offline launch. The online repository's `collab` remote points to the existing GitHub fork for explicitly authorized upstream contributions. The archived checkouts are recovery copies. Work on branches in the existing checkout. External development worktrees and separate agent-specific copies are prohibited. Everyday development in this repository uses its own Git metadata and local resources.
 
 Keep the existing offline `origin`. Review Git status before changes and use topic branches for scoped work. Get explicit owner approval before pushing, opening a pull request, or deploying.
