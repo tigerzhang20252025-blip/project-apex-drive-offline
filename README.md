@@ -2,7 +2,7 @@
 
 An open-source 3D racing and driving simulator built with Three.js, TypeScript and Rapier. Drive a Ferrari F40 or the fictional Nissan GT-R R35 Rally Edition on Alpine Proving Ground or Pineglass Run 2.0. Both courses and vehicles are available in single player. The game runs from a local web server without a room service or internet connection.
 
-[Pineglass Run 2.0](docs/PINEGLASS_RUN.md) · [Asset credits](THIRD_PARTY_NOTICES.md)
+[Pineglass Run 2.0](docs/PINEGLASS_RUN.md) · [Asset credits](THIRD_PARTY_NOTICES.md) · [Repository strategy](docs/REPOSITORY_STRATEGY.md)
 
 ## Launch offline
 
