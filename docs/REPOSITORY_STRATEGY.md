@@ -16,7 +16,7 @@ The launcher serves the game on `http://127.0.0.1:4194/`. Use the locally instal
 ./.offline/node/bin/node --experimental-strip-types --test scripts/*.test.mjs
 ```
 
-A fresh clone needs an initial dependency and asset download. Follow the [offline launch guide](../README.md#launch-offline) to prepare it. Preserve third-party credits and licensing. Keep downloaded resources, credentials and local test evidence outside Git.
+A fresh clone needs an initial dependency and asset download. Follow the [offline launch guide](../README.md#getting-started) to prepare it. Preserve third-party credits and licensing. Keep downloaded resources, credentials and local test evidence outside Git.
 
 ## Repository roles
 

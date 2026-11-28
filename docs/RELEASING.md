@@ -1,9 +1,44 @@
-# Releases and rollback
+# Offline releases
 
-Contributors work on branches such as `feature/new-vehicle`, `feature/rally-track`, `fix/mirror-lag` and `fix/brake-light`. Merge reviewed contributions into `develop`, then promote them to `main` through an owner-reviewed pull request. In GitHub, check **Files changed**, review the tests and wait for **Build and test**. Approve via **Review changes**, then merge when GitHub's rules permit it. A reviewer cannot approve their own pull request. With a single code owner, have another contributor open the promotion pull request and push its final revision so the owner can review it.
+Build in the shared offline checkout on an Apple Silicon Mac. Verify that
+`origin` is `tigerzhang20252025-blip/project-apex-drive-offline`. Update the
+version and changelog and commit the release source before packaging so the
+archive records the correct source revision.
 
-Production is served at [Project Apex Drive](https://project-apex-drive-955.netlify.app/). The maintainer builds the approved main revision, verifies the candidate and publishes that build to the existing Netlify site. The public GitHub Actions workflow has no production credentials or deployment job. Netlify is currently managed by its existing explicit CLI deployment, independently of the public repository.
+Use Node.js 26 for development and install the locked dependencies with
+`npm ci`. Put the official
+[Node.js 26.13.1 Apple Silicon archive](https://nodejs.org/dist/v26.13.1/node-v26.13.1-darwin-arm64.tar.xz)
+in `.offline/`. The packaging script verifies the pinned checksum, runs
+`assets:fetch` and `build`, then writes the playable ZIP and a SHA-256 file
+under `.offline/releases/`. The archive contains only the compiled game,
+its local assets, the signed Node executable, the launcher and documentation.
 
-For a release, make sure the candidate includes the verified car assets and current credit files. Run `npm run build`, `npm test` and the headless smoke test against the preview. From a maintainer checkout linked to the existing site, run `netlify status` to verify the target and use `netlify deploy --dir=dist --no-build --prod`. Record the approved commit and deploy ID in a GitHub Release. For any future preview automation use a separate, unprivileged context. The previous deploy remains available for rollback.
+```sh
+npm run release:package
+npm test
+```
 
-To roll back, open the previous successful deploy in the Netlify project and select **Publish deploy**. The previous artifact is republished atomically at the existing URL. Verify the public site after the switch. [Netlify rollback instructions](https://docs.netlify.com/deploy/manage-deploys/manage-deploys-overview/#rollbacks)
+Extract the ZIP using Archive Utility or `ditto -x -k` into a fresh test folder
+inside the checkout. Use a path with spaces and non-ASCII characters. From
+the checkout, run the extracted launcher with a system-only PATH and a
+loopback-only profile in a dedicated Terminal:
+
+```sh
+/usr/bin/env PATH=/usr/bin:/bin /usr/bin/sandbox-exec -f scripts/loopback-only.sb \
+  "/absolute/path/to/extracted/Launch Apex Drive.command" --no-open
+```
+
+Run `scripts/production-smoke.mjs` against that server from the development
+checkout. Pass the URL, evidence directory, car (`f40` or `r35`) and track
+(`alpine-proving-ground` or `pineglass-run-v2`). Run all four combinations
+under the same loopback profile. Pineglass smoke testing exercises the
+observer, manual recovery and dust rendering. Keep the archive, extracted copies and test
+evidence outside Git.
+
+Before publication, audit the tracked files and reachable history for private
+information and credentials. Review asset and dependency provenance, inspect
+the exact ZIP file list, and check its checksum. Publish the tagged, tested
+commit to the offline repository and attach the unchanged ZIP and SHA-256 file
+to a GitHub Release. Verify the release and checksum with an unauthenticated
+download. The earlier downloadable release remains available if a newer
+release needs to be withdrawn.

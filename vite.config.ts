@@ -1,9 +1,10 @@
 import { defineConfig } from 'vite';
 
-export default defineConfig({
+export default defineConfig(({mode}) => ({
   base: './',
   css: { postcss: { plugins: [] } },
   build: {
+    copyPublicDir: mode !== 'offline-release',
     chunkSizeWarningLimit: 2900,
     rollupOptions: {
       output: {
@@ -14,4 +15,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

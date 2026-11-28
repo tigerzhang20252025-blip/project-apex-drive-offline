@@ -1,0 +1,19 @@
+Project Apex Drive Offline
+
+1. Extract the full ZIP and open its extracted folder.
+2. Double-click Launch Apex Drive.command.
+3. Keep the Terminal window open. If needed, open http://127.0.0.1:4194/ in Chrome.
+4. Choose a car and course, select Drive, then click Start engine.
+   W and S accelerate and brake. A and D steer. Check in-game Help for more controls.
+5. To stop the server, press Ctrl+C in Terminal.
+
+Requires an Apple Silicon Mac, macOS 13.5 or later and an installed browser with
+WebGL 2 and Web Audio. Chrome with graphics acceleration is the tested browser.
+The game and local server work without an internet connection.
+
+macOS may ask for permission the first time you open the launcher. Compare
+the downloaded ZIP to its release SHA-256. Apple explains the security prompt
+and how to allow a trusted download in System Settings > Privacy & Security.
+https://support.apple.com/en-us/102445
+
+See THIRD_PARTY_NOTICES.md for model, scenery, audio and runtime credits.

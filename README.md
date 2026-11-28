@@ -4,17 +4,19 @@ An open-source 3D racing and driving simulator built with Three.js, TypeScript a
 
 [Pineglass Run 2.0](docs/PINEGLASS_RUN.md) · [Asset credits](THIRD_PARTY_NOTICES.md) · [Repository strategy](docs/REPOSITORY_STRATEGY.md)
 
-## Launch offline
+## Download and play
 
-On the Mac with the complete local archive, open **Launch Apex Drive.command**, or run it with `--build` to rebuild before launch. It serves the game at `http://127.0.0.1:4194/`. Use `--no-open` to open the address yourself and **Ctrl+C** to stop the server.
+1. Open [GitHub Releases](https://github.com/tigerzhang20252025-blip/project-apex-drive-offline/releases) and download **Project-Apex-Drive-Offline-v0.2.0-macOS-arm64.zip** under **Assets**. GitHub's **Source code** archives contain the development files.
+2. Double-click the ZIP to extract it. Open the extracted folder and double-click **Launch Apex Drive.command**.
+3. Keep the Terminal window open while you play. If the game opens in a different browser, open [http://127.0.0.1:4194/](http://127.0.0.1:4194/) in Chrome. Choose a car and course in the garage, click **Drive**, then **Start engine**. Press **W** to accelerate, **A/D** to steer and **S** to brake. Press **Ctrl+C** in Terminal when finished.
 
-The complete local folder holds the Node.js runtime, installed dependencies, car models and compiled game outside Git. After a fresh GitHub clone, install Node.js 26, run `npm ci` and `npm run assets:fetch` once while connected, then use the launcher. Retain the downloaded dependencies and models to rebuild offline. See [asset credits](THIRD_PARTY_NOTICES.md) for their licenses.
+The playable ZIP includes the compiled game, all assets and the local server runtime. You can play single-player after disconnecting from the internet. Games use your browser's local storage for settings and timing records.
 
-On macOS, the loopback-only profile can verify a disconnected build.
+### Requirements
 
-```sh
-/usr/bin/sandbox-exec -f scripts/loopback-only.sb "./Launch Apex Drive.command" --build --no-open
-```
+- Apple Silicon Mac with macOS 13.5 or newer, about 200 MB of free space after extraction, a keyboard and an installed browser with WebGL 2 and Web Audio. Google Chrome with graphics acceleration is the verified browser. The package was tested on macOS 26.6.1.
+- The installer-free launcher may trigger a first-open warning because the project launcher is unsigned. Verify the ZIP against the release's SHA-256 file. If macOS blocks the first launch, see Apple's instructions for allowing a trusted download in **System Settings → Privacy & Security**. A managed Mac may restrict this action. [Apple's Gatekeeper guide](https://support.apple.com/en-us/102445)
+- This release supports Apple Silicon only. Pineglass includes the recovery button and **F8** observer mode. Alpine uses **R** to reset the session.
 
 ## Screenshots
 
@@ -33,7 +35,7 @@ On macOS, the loopback-only profile can verify a disconnected build.
 
 ## Getting started
 
-Install [Node.js 26](https://nodejs.org/) and Git. The browser needs WebGL 2. Run these commands in a terminal.
+To develop from source, install [Node.js 26](https://nodejs.org/) and Git. The initial dependency and vehicle downloads require internet access.
 
 ```sh
 git clone https://github.com/tigerzhang20252025-blip/project-apex-drive-offline.git
@@ -88,6 +90,6 @@ Proposed work includes additional vehicles and rally circuits, AI opponents, onl
 
 ## Contributing and license
 
-Fork the repository and target `develop` in a pull request. Maintainers review promotion to `main`. See the [contributor guide](CONTRIBUTING.md), [release and rollback guide](docs/RELEASING.md) and [changelog](CHANGELOG.md).
+See the [offline repository strategy](docs/REPOSITORY_STRATEGY.md), [offline release guide](docs/RELEASING.md) and [changelog](CHANGELOG.md).
 
 Original source is licensed under [MIT](LICENSE). MIT allows use, modification and redistribution if the copyright and license notices are retained. It provides the software as-is. Third-party assets retain the terms listed in [Third-party notices](THIRD_PARTY_NOTICES.md). Contributors are credited in Git history.
